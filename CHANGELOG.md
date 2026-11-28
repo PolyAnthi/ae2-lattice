@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Add saved client themes: Classic, Dracula, and Nord. Cycle with the theme button or `T` in tree view.
+  Apply the palette to cards, machine chips, CPU selection, tooltips, and job summaries.
+- Replace hardcoded gold status text with colours checked for 4.5:1 contrast against each themed surface.
+  Pulse card borders rather than washing out text when machine outputs return.
+- Keep themes local to the client; no server update or network protocol change is required.
 - Preserve mixed-version compatibility with protocol-9 clients and servers. Negotiate unknown-count
   display support on an optional capability channel; older clients receive their legacy item total
   when recipe history is missing, instead of an unsupported negative count.

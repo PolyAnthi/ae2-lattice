@@ -12,6 +12,11 @@ connects, which machine is working on it, and what that machine is actually doin
 
 - **Tree view** on AE2's Crafting Status screen - toggle with the **Tree** button, back with **Grid** (or `G`).
   Remembers which view you used last (configurable).
+- **Client themes**: Classic (light), Dracula, and Nord. Click the theme name in the tree toolbar
+  or press `T` to cycle; the choice is saved locally. Status text uses colours chosen for its background,
+  including darker amber for "to do" on Classic. Lattice text/surface pairs are checked for at least 4.5:1
+  contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
+  their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
 - **Machine chips**: the real machine for each step (with its icon and anvil name), and its real status:
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
@@ -57,7 +62,7 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-The builds produced in this fork (`1.0.0`, `1.0.0-client-fix`, and count-fix) share the same base protocol (9); matching mod
+The builds produced in this fork (`1.0.0`, `1.0.0-client-fix`, count-fix, and themes) share the same base protocol (9); matching mod
 versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -69,7 +74,9 @@ as usual.
 
 ## Config
 
-- `config/ae2lattice-client.toml`: default view, animations, celebration (+ sound), highlight duration
+- `config/ae2lattice-client.toml`: theme (`view.theme`: `CLASSIC`, `DRACULA`, `NORD`), default view,
+  animations, celebration (+ sound), highlight duration. Themes only require updating the client;
+  existing configs default to Classic.
 - `<world>/serverconfig/ae2lattice-server.toml`: how often open tree views are updated
 
 ## Building
