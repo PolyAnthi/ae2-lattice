@@ -24,6 +24,10 @@ connects, which machine is working on it, and what that machine is actually doin
   - AE2 Molecular Assemblers: crafting progress, no power
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine
 - **Hover a machine** to see its slots and tanks, and the recipe it's running (drawn by EMI if installed).
+  Recipe progress animations in Lattice's hover follow the hovered machine's latest server-reported
+  progress, including pauses and actual overclocked durations. EMI, LDLib, and ModularUI progress widgets
+  are supported; ordinary recipe browsing keeps its demonstration animations. Missing progress does not
+  animate. This only needs a client update and works with existing Lattice servers.
 - **Click a machine** to highlight it in the world (through walls).
 - **Problems in red** only when a machine itself reports one - nothing is estimated.
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
@@ -62,8 +66,8 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-The builds produced in this fork (`1.0.0`, `1.0.0-client-fix`, count-fix, and themes) share the same base protocol (9); matching mod
-versions are not required. A newer server accepts older clients, and a newer client accepts older
+Version `1.0.1` and earlier builds from this fork (`1.0.0`, client-fix, count-fix, themes, and progress-sync)
+share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
 Newer clients show **unknown** instead. Per-recipe counts with known history work on older clients too.

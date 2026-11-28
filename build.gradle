@@ -52,6 +52,11 @@ repositories {
         url = 'https://maven.terraformersmc.com/releases/'
         content { includeGroup 'dev.emi' }
     }
+    maven {
+        name = 'Modrinth (compatibility test fixtures)'
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
 }
 
 dependencies {
@@ -64,6 +69,10 @@ dependencies {
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation fg.deobf("appeng:appliedenergistics2-forge:${ae2_version}")
+    // Read EMI's real widget bytecode in the optional progress-hook contract test; no mod bootstrap.
+    testRuntimeOnly fg.deobf("dev.emi:emi-forge:1.1.24+1.20.1:api")
+    // Exact LDLib release bundled with Monifactory's GTCEu 7.5.3. Never bundled in Lattice.
+    testRuntimeOnly 'maven.modrinth:ldlib:ZED9HBe4'
 }
 
 tasks.named('processResources', ProcessResources).configure {

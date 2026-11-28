@@ -6,6 +6,9 @@ import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.ae2lattice.net.SnapshotData.MachineInfo;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.fml.ModList;
@@ -35,6 +38,13 @@ public final class EmiRecipeView {
 
     public static void clear() {
         CACHE.clear();
+    }
+
+    /** The override belongs to this machine and this draw call, even when the recipe box is cached by ID. */
+    public static void render(ClientTooltipComponent box, MachineInfo machine, Font font, int x, int y, GuiGraphics g) {
+        try (var progress = RecipeProgress.forMachine(machine)) {
+            box.renderImage(font, x, y, g);
+        }
     }
 
     private EmiRecipeView() {}

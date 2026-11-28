@@ -1,5 +1,8 @@
-## Unreleased
+## 1.0.1
 
+- Sync recipe-hover progress animations to the hovered machine's reported progress instead of the
+  recipe viewer's repeating demo timer. Scope the change to Lattice's hover, support EMI/LDLib/ModularUI,
+  and keep paused recipes visible. Client update only; the protocol and server data are unchanged.
 - Add saved client themes: Classic, Dracula, and Nord. Cycle with the theme button or `T` in tree view.
   Apply the palette to cards, machine chips, CPU selection, tooltips, and job summaries.
 - Replace hardcoded gold status text with colours checked for 4.5:1 contrast against each themed surface.

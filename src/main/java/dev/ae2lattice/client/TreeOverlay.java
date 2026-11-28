@@ -726,7 +726,9 @@ public final class TreeOverlay {
         var pose = g.pose();
         // ---- measure
         var groups = m.inventory();
-        boolean running = m.state() == MachineState.WORKING || m.state() == MachineState.WAITING;
+        boolean running = m.state() == MachineState.WORKING || m.state() == MachineState.WAITING
+                || (m.hasProgress() && m.progress() > 0 && m.state() != MachineState.IDLE
+                        && m.state() != MachineState.UNLOADED);
         // Prefer EMI's own recipe box for the recipe the machine is running; fall back to our compact row.
         var emiBox = running ? dev.ae2lattice.client.compat.EmiRecipeView.get(m.recipeId()) : null;
         var recipe = running && emiBox == null ? m.recipe() : List.<SnapshotData.InvGroup>of();
@@ -767,8 +769,8 @@ public final class TreeOverlay {
         cy += 11;
 
         if (emiBox != null) {
-            // the recipe the machine is running, drawn by EMI exactly like its own hover box
-            emiBox.renderImage(font, cx, cy, g);
+            // Keep EMI's recipe layout, but use this machine's reported progress for its animations.
+            dev.ae2lattice.client.compat.EmiRecipeView.render(emiBox, m, font, cx, cy, g);
             cy += emiH + 4;
         }
         if (!recipe.isEmpty()) {
