@@ -1,5 +1,9 @@
 ## 1.0.1
 
+- Fix shared-subnet machine counts: require a matching current recipe before associating a subnet
+  destination with a step, comparing consumed inputs, fluids, and amounts relative to the primary output.
+  Keep confirmed associations through idle pauses, exclude machines running different recipes, and
+  deduplicate multiblock controllers by dimension and position. Server update only; protocol 9 is unchanged.
 - Sync recipe-hover progress animations to the hovered machine's reported progress instead of the
   recipe viewer's repeating demo timer. Scope the change to Lattice's hover, support EMI/LDLib/ModularUI,
   and keep paused recipes visible. Client update only; the protocol and server data are unchanged.

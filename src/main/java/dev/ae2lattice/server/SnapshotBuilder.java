@@ -2,6 +2,7 @@ package dev.ae2lattice.server;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -85,6 +86,8 @@ final class SnapshotBuilder {
         }
 
         var server = cpu.getLevel() != null ? cpu.getLevel().getServer() : null;
+        // Shared subnets may be candidates for many patterns; probe each location once per snapshot.
+        var readings = new HashMap<String, MachineProbe.Reading>();
         Set<AEKey> keys = new LinkedHashSet<>();
         for (var pt : jt.patterns.values()) {
             var tp = tasks.get(pt.details);
@@ -107,16 +110,20 @@ final class SnapshotBuilder {
             boolean otherCpuFirst = servedBy != null && servedBy != cpu;
 
             // Ask each machine about itself. Nothing here is estimated.
-            var machines = new ArrayList<MachineInfo>(pt.machines.size());
-            for (var m : pt.machines.values()) {
-                var r = MachineProbe.probe(server, m.dim, m.pos);
+            var machines = new ArrayList<MachineInfo>();
+            for (var entry : pt.machines.entrySet()) {
+                var m = entry.getValue();
+                var r = readings.computeIfAbsent(entry.getKey(), key -> MachineProbe.probe(server, m.dim, m.pos));
+                var target = targetOf(pt, r);
+                if (!m.include(target, r.identity() != null)) continue;
+                if (target == SnapshotData.Target.THIS_STEP && inMachines > 0 && !otherCpuFirst) m.used = true;
+                if (machines.size() >= 8) continue; // Same wire/display bound, applied after matching.
                 var state = r.state();
                 var prov = m.provider.get();
                 // The pattern provider holding items it couldn't insert is a fact about the provider, not a guess.
                 if ((state == MachineState.IDLE || state == MachineState.UNKNOWN) && prov != null && prov.isBusy()) {
                     state = MachineState.INPUT_FULL;
                 }
-                var target = targetOf(pt, r);
                 // The machine may be running exactly this recipe - but if AE2 gives the result to another CPU
                 // first, it's not working for *this* CPU.
                 if (inMachines == 0 || otherCpuFirst) target = SnapshotData.Target.OTHER;
@@ -180,10 +187,13 @@ final class SnapshotBuilder {
     }
 
     /**
-     * Is the machine's current work this step's? Compares the machine's own current recipe outputs (GregTech) or
-     * current input item (furnace) with this pattern. UNKNOWN if the machine doesn't tell us.
+     * Prefer the full consumed-input/primary-output identity. The older output/input-only evidence remains
+     * a fallback for dedicated destinations, but cannot confirm a shared-subnet candidate.
      */
-    private static SnapshotData.Target targetOf(PatternTrack pt, MachineProbe.Reading r) {
+    static SnapshotData.Target targetOf(PatternTrack pt, MachineProbe.Reading r) {
+        if (r.identity() != null) {
+            return r.identity().matches(pt.details) ? SnapshotData.Target.THIS_STEP : SnapshotData.Target.OTHER;
+        }
         if (!r.making().isEmpty()) {
             for (var o : pt.details.getOutputs()) {
                 if (o != null && o.what() instanceof AEItemKey ik && r.making().contains(ik.getItem())) {

@@ -28,7 +28,10 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
  */
 public final class MachineResolver {
 
-    public record Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name) {}
+    public record Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name,
+            boolean requiresRecipeMatch) {
+        Target ambiguous() { return new Target(pos, dim, icon, name, true); }
+    }
 
     public static List<Target> resolve(ICraftingProvider provider) {
         var out = new ArrayList<Target>(2);
@@ -69,6 +72,10 @@ public final class MachineResolver {
         } catch (Throwable ignored) {
             // never let observation break crafting
         }
+        // Several outputs of one provider are possible routes, not proof that each received this pattern.
+        if (out.stream().map(t -> t.dim().location() + "@" + t.pos().asLong()).distinct().count() > 1) {
+            return out.stream().map(Target::ambiguous).toList();
+        }
         return out;
     }
 
@@ -89,22 +96,24 @@ public final class MachineResolver {
         var grid = node == null ? null : node.getGrid();
         if (grid == null || grid == providerGrid) return List.of(); // same network: not a subnet setup
         Component ifaceName = customName(candidate); // e.g. renamed in an anvil: "Kanthal EBF"
-        var res = new java.util.LinkedHashMap<BlockPos, Target>();
+        var res = new java.util.LinkedHashMap<String, Target>();
         for (var cls : grid.getMachineClasses()) {
             if (!appeng.parts.storagebus.StorageBusPart.class.isAssignableFrom(cls)) continue;
             for (var n : grid.getMachineNodes(cls)) {
                 if (!(n.getOwner() instanceof appeng.parts.storagebus.StorageBusPart bus)) continue;
                 var busBe = bus.getBlockEntity();
                 if (busBe == null || bus.getSide() == null) continue;
+                var busLevel = busBe.getLevel();
+                if (busLevel == null) continue;
                 BlockPos tpos = busBe.getBlockPos().relative(bus.getSide());
-                if (!level.isLoaded(tpos)) continue;
-                var tbe = level.getBlockEntity(tpos);
+                if (!busLevel.isLoaded(tpos)) continue;
+                var tbe = busLevel.getBlockEntity(tpos);
                 BlockPos fin = tbe != null ? followMultiblock(tbe).orElse(tpos) : tpos;
-                res.computeIfAbsent(fin.immutable(), p -> {
-                    var t = describe(level, p);
-                    return ifaceName != null ? new Target(t.pos(), t.dim(), t.icon(), ifaceName) : t;
+                res.computeIfAbsent(busLevel.dimension().location() + "@" + fin.asLong(), key -> {
+                    var t = describe(busLevel, fin);
+                    return new Target(t.pos(), t.dim(), t.icon(), ifaceName != null ? ifaceName : t.name(), true);
                 });
-                if (res.size() >= 8) break;
+                // Apply the display limit after attribution, otherwise unrelated machines can hide a match.
             }
         }
         return new ArrayList<>(res.values());
@@ -123,7 +132,7 @@ public final class MachineResolver {
         // a custom (anvil) name on the block wins
         var custom = customName(level.getBlockEntity(pos));
         if (custom != null) name = custom;
-        return new Target(pos.immutable(), level.dimension(), icon.copyWithCount(1), name);
+        return new Target(pos.immutable(), level.dimension(), icon.copyWithCount(1), name, false);
     }
 
     /** Custom name given in an anvil (blocks, AE2 parts, GregTech machines), if any. */

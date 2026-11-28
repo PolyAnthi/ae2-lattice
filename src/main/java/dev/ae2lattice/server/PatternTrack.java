@@ -6,6 +6,7 @@ import java.util.Map;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
+import dev.ae2lattice.net.SnapshotData.Target;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -31,15 +32,25 @@ public final class PatternTrack {
         final ItemStack icon;
         final Component name;
         WeakReference<ICraftingProvider> provider;
-        /** true once AE2 actually pushed this pattern to it (not just "could") */
+        boolean requiresRecipeMatch;
+        boolean confirmed;
+        /** A dispatch to an ambiguous subnet does not mark every destination as used. */
         boolean used;
 
-        MachineSlot(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, ICraftingProvider provider) {
+        MachineSlot(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, ICraftingProvider provider,
+                boolean requiresRecipeMatch) {
             this.pos = pos;
             this.dim = dim;
             this.icon = icon;
             this.name = name;
             this.provider = new WeakReference<>(provider);
+            this.requiresRecipeMatch = requiresRecipeMatch;
+        }
+
+        boolean include(Target target, boolean exactRecipe) {
+            if (target == Target.THIS_STEP && exactRecipe) confirmed = true;
+            return !requiresRecipeMatch || (target == Target.THIS_STEP && exactRecipe)
+                    || (target == Target.UNKNOWN && confirmed);
         }
     }
 
@@ -57,12 +68,12 @@ public final class PatternTrack {
         String k = t.dim().location() + "@" + t.pos().asLong();
         var slot = machines.get(k);
         if (slot == null) {
-            if (machines.size() >= 8) return;
-            slot = new MachineSlot(t.pos(), t.dim(), t.icon(), t.name(), provider);
+            slot = new MachineSlot(t.pos(), t.dim(), t.icon(), t.name(), provider, t.requiresRecipeMatch());
             machines.put(k, slot);
         } else {
             slot.provider = new WeakReference<>(provider);
+            slot.requiresRecipeMatch &= t.requiresRecipeMatch();
         }
-        slot.used |= used;
+        slot.used |= used && !t.requiresRecipeMatch();
     }
 }
