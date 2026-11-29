@@ -81,7 +81,7 @@ public final class LatticeTracker {
         if (jt != null) {
             steps = jt.patterns.size();
             for (var pt : jt.patterns.values()) for (var m : pt.machines.values()) {
-                if (!m.used || machines.size() >= 12) continue;
+                if (!m.used || machines.size() >= 12 || dev.ae2lattice.ProviderFilter.isProviderIcon(m.icon)) continue;
                 machines.putIfAbsent(m.dim.location() + "@" + m.pos.asLong(),
                         new dev.ae2lattice.net.SnapshotData.UsedMachine(m.icon, m.name, m.pos, m.dim.location()));
             }

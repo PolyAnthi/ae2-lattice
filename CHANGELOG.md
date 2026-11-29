@@ -1,5 +1,8 @@
 ## 1.0.1
 
+- Exclude AE2/ExtendedAE pattern providers from machine destinations, cached associations and counts.
+  Keep real Molecular Assemblers and GregTech controllers. Filter legacy server entries on the client
+  as well; the server correction also benefits older clients without changing protocol 9.
 - Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
   chained tunnels, and storage-bus subnet routes. Match tunnel type, frequency, direction, and active network;
   deduplicate destinations and retain recipe-specific machine attribution. Also handle ordinary item/fluid

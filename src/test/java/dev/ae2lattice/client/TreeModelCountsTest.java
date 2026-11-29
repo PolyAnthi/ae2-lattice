@@ -9,11 +9,39 @@ import dev.ae2lattice.net.SnapshotData;
 import dev.ae2lattice.net.SnapshotData.KeyState;
 import dev.ae2lattice.net.SnapshotData.PatternInfo;
 import dev.ae2lattice.net.SnapshotData.PatternState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 
 public class TreeModelCountsTest {
+    @Test
+    public void toDoCardRetainsBusyMachineAndItsActualRecipeWithoutClaimingItsProgress() {
+        var key = new TestKey();
+        var data = snapshot(key, 5, 0, 0, 0);
+        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 2)), List.of()));
+        var recipeId = new ResourceLocation("gtceu", "another_recipe");
+        var machine = new SnapshotData.MachineInfo(BlockPos.ZERO, new ResourceLocation("minecraft", "overworld"),
+                null, Component.literal("Advanced Mixer"), SnapshotData.MachineState.WORKING, 50, 100, null,
+                SnapshotData.Target.OTHER, null, List.of(), List.of(), recipeId);
+        var step = new PatternState(1, 5, 0, 0, List.of(machine), null);
+        data.states.set(0, step);
+        var model = new TreeModel();
+        model.apply(data, 0);
+        var node = model.byPattern.get(1);
+        assertEquals(TreeModel.Status.SCHEDULED, model.status(node));
+        assertEquals(10, model.pendingOutput(node));
+        assertSame(machine, model.state(node).machines().get(0));
+        assertEquals(recipeId, model.state(node).machines().get(0).recipeId());
+        assertFalse(machine.workingOnThisStep(0));
+        assertNull(model.state(node).progressing());
+    }
+
     @Test
     public void recipesSharingAnOutputHaveSeparatePendingAndInMachineCounts() {
         var key = new TestKey();

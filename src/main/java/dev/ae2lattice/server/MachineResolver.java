@@ -17,6 +17,7 @@ import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.IGrid;
 import appeng.parts.AEBasePart;
 import appeng.helpers.patternprovider.PatternProviderLogic;
+import dev.ae2lattice.ProviderFilter;
 import dev.ae2lattice.mixin.PatternProviderLogicAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,7 +53,6 @@ public final class MachineResolver {
                     routes.add(new Route(level, pos.relative(dir), dir.getOpposite(), null, false));
                 }
                 out.addAll(followRoutes(routes, ppl.getGrid()));
-                if (out.isEmpty()) out.add(describe(level, pos)); // fall back to the provider itself
             } else {
                 // Non-AE2 providers, e.g. GregTech's ME Pattern Buffer (a multiblock part).
                 var lvl = invoke(provider, "getLevel");
@@ -88,6 +88,8 @@ public final class MachineResolver {
                 var part = host.getPart(route.face());
                 if (part != null) candidate = part;
             }
+            // Their pattern/return inventories are not evidence of a processing destination.
+            if (ProviderFilter.isProviderHost(candidate) || ProviderFilter.isProviderHost(be)) continue;
             if (candidate instanceof AEBasePart part && P2PLinks.isTransport(part)) {
                 for (var output : P2PLinks.outputs(part)) enqueueFacing(pending, output, route.name());
                 continue; // A tunnel is transport, never the machine being observed.
@@ -117,6 +119,7 @@ public final class MachineResolver {
             BlockPos pos = followMultiblock(be).orElse(route.pos());
             if (!level.isLoaded(pos)) continue;
             var target = describe(level, pos);
+            if (ProviderFilter.isProviderIcon(target.icon())) continue;
             out.add(new Target(target.pos(), target.dim(), target.icon(),
                     route.name() != null ? route.name() : target.name(), route.shared()));
         }
@@ -133,6 +136,7 @@ public final class MachineResolver {
     static List<Target> uniqueTargets(List<Target> targets) {
         var unique = new LinkedHashMap<String, Target>();
         for (var target : targets) {
+            if (ProviderFilter.isProviderIcon(target.icon())) continue;
             String key = target.dim().location() + "@" + target.pos().asLong();
             unique.merge(key, target, (first, next) -> first.requiresRecipeMatch() && !next.requiresRecipeMatch() ? next : first);
         }

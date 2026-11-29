@@ -66,6 +66,23 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void unsentPatternKeepsItsDirectDestinationWhenThatMachineRunsAnotherRecipe() {
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 2)), 0);
+        // scanProviders has removed provider blocks before counting real destinations.
+        for (var destination : MachineResolver.uniqueTargets(List.of(destination(1, false)))) {
+            track.addMachine(destination, null, false);
+        }
+        var slot = track.machines.values().iterator().next();
+        var reading = new MachineProbe.Reading(MachineState.WORKING, 50, 100, null, Set.of(), null,
+                List.of(), new ResourceLocation("gtceu", "another_recipe"), identity(alloy, 1, stack(otherInput, 2)));
+        var target = SnapshotBuilder.targetOf(track, reading);
+        assertEquals(Target.OTHER, target);
+        assertTrue("To-do preview must not require a dispatch or current recipe match", slot.include(target, true));
+        assertFalse("Previewing a busy destination is not evidence this job used it", slot.used);
+        assertFalse(slot.confirmed);
+    }
+
+    @Test
     public void sharedHatchesDeduplicateByControllerAndDimensionBeforeCounting() {
         var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
         track.addMachine(destination(1, true), null, false);

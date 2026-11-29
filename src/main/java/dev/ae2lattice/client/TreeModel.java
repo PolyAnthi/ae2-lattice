@@ -120,7 +120,7 @@ public final class TreeModel {
             layoutChanged = true;
         }
         states.clear();
-        for (var s : d.states) states.put(s.id(), s);
+        for (var s : d.states) states.put(s.id(), dev.ae2lattice.ProviderFilter.withoutProviders(s));
         keys.clear();
         for (var k : d.keys) keys.put(k.key(), k);
         return newJob;

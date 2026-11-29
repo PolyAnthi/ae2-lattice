@@ -100,6 +100,9 @@ final class SnapshotBuilder {
                 pt.lastOutputTick = now; // the "no output since" clock only runs while something is out
             }
 
+            if (pt.machines.values().removeIf(machine -> dev.ae2lattice.ProviderFilter.isProviderIcon(machine.icon))) {
+                pt.lastScanTick = Long.MIN_VALUE / 2;
+            }
             if ((pt.machines.isEmpty() && now - pt.lastScanTick > 100) || now - pt.lastScanTick > 1200) {
                 pt.lastScanTick = now;
                 scanProviders(cpu, pt);

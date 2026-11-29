@@ -65,6 +65,7 @@ public final class PatternTrack {
     }
 
     void addMachine(MachineResolver.Target t, ICraftingProvider provider, boolean used) {
+        if (dev.ae2lattice.ProviderFilter.isProviderIcon(t.icon())) return;
         String k = t.dim().location() + "@" + t.pos().asLong();
         var slot = machines.get(k);
         if (slot == null) {
