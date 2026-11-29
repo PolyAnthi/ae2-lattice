@@ -38,6 +38,18 @@ connects, which machine is working on it, and what that machine is actually doin
   are supported; ordinary recipe browsing keeps its demonstration animations. Missing progress does not
   animate. This only needs a client update and works with existing Lattice servers.
 - **Click a machine** to highlight it in the world (through walls).
+- **Choose a machine**: click a chip's `+N`, or right-click any machine chip, to inspect the associated
+  machines and highlight a specific one. Shift-click keeps the screen open. Hovers show distance and
+  dimension; distances are only calculated within the same dimension. Pattern providers are excluded
+  from machine lists and counts, including entries received from older servers. The client keeps the
+  original snapshot for explaining missing destinations; it cannot restore machine data absent from it.
+- **Ingredient shortcuts**: hover a recipe card or connection and press `R` for EMI
+  recipes or `U` for uses. Hovering a connection shows its exact per-craft amount and remaining dispatch
+  requirement at normal UI size, independent of graph zoom. EMI remains optional.
+- **Copy a pattern**: right-click a recipe card and choose **Copy pattern**, or press `Ctrl+C` while
+  hovering it. The clipboard includes exact item/fluid inputs, outputs, quantities and byproducts per craft,
+  with Minecraft colour/style codes removed.
+- The chooser, clipboard, distance, connection tooltips and EMI shortcuts need only a client update.
 - **Problems in red** only when a machine itself reports one - nothing is estimated.
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
   Shared-subnet destinations count toward a recipe's machine list only after their running recipe matches

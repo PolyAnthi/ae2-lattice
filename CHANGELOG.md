@@ -1,8 +1,14 @@
 ## 1.0.1
 
+- Strip embedded Minecraft colour/style codes from copied patterns.
+- Flush and clear the previous UI layer's depth before drawing popups and machine panels, so graph
+  item icons cannot show through their backgrounds, including nested machine hovers.
 - Exclude AE2/ExtendedAE pattern providers from machine destinations, cached associations and counts.
   Keep real Molecular Assemblers and GregTech controllers. Filter legacy server entries on the client
   as well; the server correction also benefits older clients without changing protocol 9.
+- Add a machine chooser on `+N` / right-click, plus distance and dimension in machine hovers.
+- Add EMI `R`/`U` shortcuts on hovered recipe cards and connections, exact connection
+  quantity tooltips at normal UI size, and pattern-to-clipboard via right-click or `Ctrl+C`.
 - Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
   chained tunnels, and storage-bus subnet routes. Match tunnel type, frequency, direction, and active network;
   deduplicate destinations and retain recipe-specific machine attribution. Also handle ordinary item/fluid

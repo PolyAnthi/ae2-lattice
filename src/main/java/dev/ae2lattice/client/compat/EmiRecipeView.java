@@ -18,6 +18,16 @@ import net.minecraftforge.fml.ModList;
  * This class has no EMI types in it; {@link EmiBridge} (which does) is only loaded when EMI is installed.
  */
 public final class EmiRecipeView {
+    public static boolean browse(appeng.api.stacks.AEKey key, boolean uses) {
+        if (!ModList.get().isLoaded("emi")) return false;
+        try {
+            return EmiBridge.browse(key, uses);
+        } catch (LinkageError | RuntimeException error) {
+            dev.ae2lattice.Lattice.LOG.debug("Could not open EMI for Lattice's hovered ingredient", error);
+            return false;
+        }
+    }
+
     private static final Map<ResourceLocation, Optional<ClientTooltipComponent>> CACHE = new HashMap<>();
     private static Boolean available;
 

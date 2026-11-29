@@ -81,6 +81,21 @@ public final class TreeOverlay {
     // layout rects, recomputed each frame
     private static int px0, py0, px1, py1, gx0, gy0, gx1, gy1, sideX1;
     private static final List<Hit> hits = new ArrayList<>();
+    private static final List<Hit> popupHits = new ArrayList<>();
+    private static final List<ChipHit> chipHits = new ArrayList<>();
+    private record ChipHit(int pattern, MachineInfo machine, double x0, double y0, double x1, double y1, double moreX) {
+        boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+    }
+    private enum Popup { NONE, MACHINES, RECIPE }
+    private static Popup popup = Popup.NONE;
+    private static int popupPattern, popupX, popupY, popupScroll, popupMaxScroll;
+    private static long popupJob;
+    private static Node hoveredNode;
+    private static AEKey hoveredKey;
+    private static int mouseX, mouseY;
+    private static String notice = "";
+    private static long noticeUntil;
+
 
     private record Hit(int x0, int y0, int x1, int y1, Runnable click, @Nullable List<Component> tooltip,
             @Nullable List<com.mojang.datafixers.util.Either<net.minecraft.network.chat.FormattedText,
@@ -126,6 +141,7 @@ public final class TreeOverlay {
             needFit = true;
             flyers.clear();
             interaction.cancel();
+            popup = Popup.NONE;
         }
         ClientState.setSubscribed(treeMode);
 
@@ -145,12 +161,14 @@ public final class TreeOverlay {
     @SubscribeEvent
     public static void onClosing(ScreenEvent.Closing e) {
         if (e.getScreen() instanceof CraftingCPUScreen<?> && e.getScreen() == bound.get()) {
+            popup = Popup.NONE;
             ClientState.setSubscribed(false);
             interaction.cancel();
         }
     }
 
     private static void setTreeMode(boolean on) {
+        popup = Popup.NONE;
         treeMode = on;
         LatticeConfig.rememberView(on);
         ClientState.setSubscribed(on);
@@ -334,6 +352,7 @@ public final class TreeOverlay {
     static void onSnapshot(SnapshotData d, boolean newJob) {
         if (!d.hasJob && d.finished != null && treeMode) maybeCelebrate(d.finished);
         if (newJob) {
+            popup = Popup.NONE;
             needFit = true;
             flyers.clear();
             interaction.cancel();
@@ -382,7 +401,12 @@ public final class TreeOverlay {
         var model = ClientState.MODEL;
         long now = Util.getMillis();
         hits.clear();
-
+        chipHits.clear();
+        popupHits.clear();
+        hoveredNode = null;
+        hoveredKey = null;
+        mouseX = mx;
+        mouseY = my;
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 400);
@@ -482,6 +506,16 @@ public final class TreeOverlay {
             g.drawString(font, hint, px1 - 8 - font.width(hint), ly, ink(MUTED, PANEL), false);
         }
 
+        if (now < noticeUntil) {
+            g.fill(gx0 + 4, gy1 - 18, gx0 + 12 + font.width(notice), gy1 - 3, theme.fill(TOOLTIP));
+            g.drawString(font, notice, gx0 + 8, gy1 - 14, tip(TEXT), false);
+        }
+        if (popup != Popup.NONE) {
+            drawPopup(g, font, mx, my, w, h);
+            pose.popPose();
+            return;
+        }
+
         // ---- tooltips (header/sidebar hits first, then graph)
         List<com.mojang.datafixers.util.Either<net.minecraft.network.chat.FormattedText,
                 net.minecraft.world.inventory.tooltip.TooltipComponent>> rich = null;
@@ -535,6 +569,22 @@ public final class TreeOverlay {
 
         // edges
         for (var e : model.edges) if (model.visible(e)) drawEdge(g, font, model, e, now);
+
+        if (mouseInGraph && popup == Popup.NONE) {
+            Edge nearest = null;
+            double distance = 4.0 / camera.zoom;
+            for (var edge : model.edges) {
+                if (!model.visible(edge)) continue;
+                double d = TreeActions.distanceToPath(edgePath(edge), wmx, wmy);
+                if (d < distance) { nearest = edge; distance = d; }
+            }
+            if (nearest != null) {
+                hoveredKey = nearest.key;
+                tooltip = edgeTooltip(model, nearest);
+                var path = edgePath(nearest);
+                for (int i = 1; i < path.length; i++) line(g, path[i - 1][0], path[i - 1][1], path[i][0], path[i][1], ink(ACCENT, CANVAS));
+            }
+        }
 
         // nodes
         for (var n : model.nodes) {
@@ -676,6 +726,8 @@ public final class TreeOverlay {
         List<Component> tooltip = null;
         boolean hoverNode = mouseInGraph && wmx >= x && wmx < x + W && wmy >= y && wmy < y + H;
         if (hoverNode) {
+            hoveredNode = n;
+            hoveredKey = n.key;
             tooltip = nodeTooltip(model, n, st);
             hoverPattern = patternTooltip(model, n, tooltip);
         }
@@ -687,6 +739,8 @@ public final class TreeOverlay {
             int cx0 = x + 6, cy0 = y + H + 1, cx1 = x + W - 6, cy1 = cy0 + TreeModel.CHIP_H;
             boolean jam = problem != null;
             boolean hoverChip = mouseInGraph && wmx >= cx0 && wmx < cx1 && wmy >= cy0 && wmy < cy1;
+            String more = s.machines().size() > 1 ? "+" + (s.machines().size() - 1) : "";
+            int moreWidth = more.isEmpty() ? 0 : Math.max(17, (int) (font.width(more) * 0.6f) + 5);
             Surface chipSurface = hoverChip ? CHIP_HOVER : jam ? CHIP_PROBLEM : CHIP;
             g.fill(cx0, cy0, cx1, cy1, theme.fill(chipSurface));
             // A machine runs one recipe at a time. Only show its progress on the step it's actually working on
@@ -694,7 +748,7 @@ public final class TreeOverlay {
             boolean forThisStep = m.workingOnThisStep(s.inMachines());
             if (forThisStep && m.state() == MachineState.WORKING && m.hasProgress()) {
                 float frac = m.fraction();
-                g.fill(cx0, cy1 - 1, cx0 + (int) ((cx1 - cx0) * frac), cy1, ink(SUCCESS, chipSurface));
+                g.fill(cx0, cy1 - 1, cx0 + (int) ((cx1 - cx0 - moreWidth) * frac), cy1, ink(SUCCESS, chipSurface));
             }
             pose.pushPose();
             float hum = forThisStep && m.state() == MachineState.WORKING ? (float) Math.sin(now / 70.0) * 0.5f : 0;
@@ -710,31 +764,45 @@ public final class TreeOverlay {
                 status = s.inMachines() > 0 ? "queued" : "busy";
                 statusRole = s.inMachines() > 0 ? WARNING : MUTED;
             }
-            String more = s.machines().size() > 1 ? " +" + (s.machines().size() - 1) : "";
+            double moreX = cx1 - moreWidth;
+            chipHits.add(new ChipHit(n.patternId, m,
+                    gx0 + (cx0 - camera.x) * camera.zoom, gy0 + (cy0 - camera.y) * camera.zoom,
+                    gx0 + (cx1 - camera.x) * camera.zoom, gy0 + (cy1 - camera.y) * camera.zoom,
+                    moreWidth == 0 ? Double.POSITIVE_INFINITY : gx0 + (moreX - camera.x) * camera.zoom));
             pose.pushPose();
             pose.translate(cx0 + 13, cy0 + 3, 0);
             pose.scale(0.6f, 0.6f, 1);
             // use all the space up to the status text; cut with "…" only if it really doesn't fit
-            int total = (int) ((cx1 - cx0 - 14) / 0.6f);
-            int maxNameW = total - font.width(status) - font.width(more) - 6;
+            int total = (int) ((cx1 - cx0 - 14 - moreWidth) / 0.6f);
+            int maxNameW = total - font.width(status) - 6;
             String mname = m.name().getString();
             if (font.width(mname) > maxNameW) {
                 mname = font.plainSubstrByWidth(mname, Math.max(10, maxNameW - font.width("…"))).stripTrailing() + "…";
             }
-            g.drawString(font, mname + more, 0, 0, ink(TEXT, chipSurface), false);
-            g.drawString(font, status, (int) ((cx1 - cx0 - 14) / 0.6f) - font.width(status) - 2, 0, ink(statusRole, chipSurface), false);
+            g.drawString(font, mname, 0, 0, ink(TEXT, chipSurface), false);
+            g.drawString(font, status, total - font.width(status) - 2, 0, ink(statusRole, chipSurface), false);
             pose.popPose();
 
+            if (moreWidth > 0) {
+                Surface moreSurface = hoverChip && wmx >= moreX ? CHIP_HOVER : CHIP;
+                g.fill((int) moreX, cy0, cx1, cy1, theme.fill(moreSurface));
+                g.fill((int) moreX, cy0, (int) moreX + 1, cy1, theme.border());
+                pose.pushPose();
+                pose.translate(moreX + 3, cy0 + 3, 0);
+                pose.scale(0.6f, 0.6f, 1);
+                g.drawString(font, more, 0, 0, ink(ACCENT, moreSurface), false);
+                pose.popPose();
+            }
             if (hoverChip) {
+                hoveredNode = null;
+                hoveredKey = null;
+                hoverPattern = null;
                 tooltip = null;
                 hoverPanel = new PanelRequest(m, s, forThisStep);
-                registerChipClick(m);
             }
         }
         return tooltip;
     }
-
-    private static MachineInfo pendingChip;
 
     private record PanelRequest(MachineInfo machine, SnapshotData.PatternState step, boolean forThisStep) {}
 
@@ -748,6 +816,7 @@ public final class TreeOverlay {
 
     /** Compact machine panel: name + position, slots in one row (in → out), real progress, one status line. */
     private static void drawMachinePanel(GuiGraphics g, Font font, PanelRequest req, int mx, int my, int sw, int sh) {
+        beginUiLayer(g);
         var m = req.machine();
         var pose = g.pose();
         // ---- measure
@@ -760,8 +829,9 @@ public final class TreeOverlay {
         var recipe = running && emiBox == null ? m.recipe() : List.<SnapshotData.InvGroup>of();
         int emiW = emiBox != null ? emiBox.getWidth(font) : 0, emiH = emiBox != null ? emiBox.getHeight() : 0;
         int rowW = Math.max(Math.max(rowWidth(groups), rowWidth(recipe) + 52), emiW);
+        String location = machineLocation(m);
         String pos = m.pos().getX() + " " + m.pos().getY() + " " + m.pos().getZ();
-        int headW = font.width(m.name()) + 6 + (int) (font.width(pos) * 0.75f);
+        int headW = Math.max(font.width(location), font.width(m.name()) + 6 + (int) (font.width(pos) * 0.75f));
         String statusLine = null;
         int statusColor = tip(ERROR);
         var problem = m.state().problem ? m : null;
@@ -775,11 +845,13 @@ public final class TreeOverlay {
         }
         boolean bar = req.forThisStep() && m.state() == MachineState.WORKING && m.hasProgress();
         int w = Math.max(headW, Math.max(rowW, statusLine != null ? font.width(statusLine) : 0)) + 12;
-        int h = 6 + 10 + (emiBox != null ? emiH + 4 : 0) + (recipe.isEmpty() ? 0 : SLOT + 4) + (groups.isEmpty() ? 0 : 7 + SLOT + 2)
+        int h = 6 + 22 + (emiBox != null ? emiH + 4 : 0) + (recipe.isEmpty() ? 0 : SLOT + 4) + (groups.isEmpty() ? 0 : 7 + SLOT + 2)
                 + (bar ? 6 : 0) + (statusLine != null ? 11 : 0) + 4;
         int x = mx + 12, y = my + 10;
         if (x + w > sw - 4) x = mx - 12 - w;
         if (y + h > sh - 4) y = sh - 4 - h;
+        x = Math.max(4, x);
+        y = Math.max(4, y);
 
         pose.pushPose();
         pose.translate(0, 0, 300);
@@ -793,6 +865,8 @@ public final class TreeOverlay {
         g.drawString(font, pos, 0, 0, tip(MUTED), false);
         pose.popPose();
         cy += 11;
+        g.drawString(font, location, cx, cy, tip(MUTED), false);
+        cy += 12;
 
         if (emiBox != null) {
             // Keep EMI's recipe layout, but use this machine's reported progress for its animations.
@@ -899,10 +973,6 @@ public final class TreeOverlay {
         pose.popPose();
     }
 
-    private static void registerChipClick(MachineInfo m) {
-        pendingChip = m; // consumed by the click handler this frame
-    }
-
     private static List<Component> nodeTooltip(TreeModel model, Node n, Status st) {
         var out = new ArrayList<Component>();
         out.add(n.key.getDisplayName().copy().withStyle(style -> style.withColor(tip(TEXT) & 0xFFFFFF)));
@@ -937,6 +1007,8 @@ public final class TreeOverlay {
         } else if (n.isLeaf() && n != model.root) {
             out.add(Component.literal("Raw material, pulled from ME storage").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
         }
+        out.add(Component.literal("R: recipes · U: uses" + (n.isLeaf() ? "" : " · Ctrl+C: copy pattern · Right-click: actions"))
+                .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
         out.add(Component.literal(n == model.focusedNode()
                 ? "Focused · click the background to show all"
                 : "Click to focus this step and its ingredients")
@@ -1220,6 +1292,7 @@ public final class TreeOverlay {
             int serial = cpu.serial();
             hits.add(new Hit(x, y, x + 67, y + 22, () -> {
                 if (serial == sm.getSelectedCpuSerial()) return; // already showing this CPU
+                popup = Popup.NONE;
                 sm.selectCpu(serial);
                 ClientState.MODEL.clear();
                 ClientState.resubscribe();
@@ -1240,6 +1313,114 @@ public final class TreeOverlay {
         return mx >= cpuListX && mx < cpuListX + cpuListW && my >= cpuListY && my < cpuListY + cpuListH;
     }
 
+    private static int popupLeft, popupTop, popupRight, popupBottom;
+
+    private static String machineLocation(MachineInfo machine) {
+        var mc = Minecraft.getInstance();
+        return TreeActions.location(machine, mc.level == null ? null : mc.level.dimension().location(),
+                mc.player == null ? null : mc.player.blockPosition());
+    }
+
+    private static List<Component> edgeTooltip(TreeModel model, Edge edge) {
+        var step = model.state(edge.to);
+        var lines = new ArrayList<Component>();
+        lines.add(edge.key.getDisplayName().copy());
+        lines.add(Component.literal(edge.key.formatAmount(edge.perRun, AmountFormat.FULL) + " per craft"));
+        if (step != null) lines.add(Component.literal(edge.key.formatAmount(model.remainingNeed(edge), AmountFormat.FULL)
+                + " for " + step.remainingRuns() + " remaining dispatches"));
+        lines.add(Component.literal("Used by: ").append(edge.to.key.getDisplayName()));
+        lines.add(Component.literal("R: recipes · U: uses").withStyle(s -> s.withColor(tip(MUTED) & 0xFFFFFF)));
+        return lines;
+    }
+
+    private static void openPopup(Popup type, int pattern, int x, int y) {
+        popup = type;
+        popupPattern = pattern;
+        popupJob = ClientState.MODEL.jobUid;
+        popupScroll = popupMaxScroll = 0;
+        popupX = x;
+        popupY = y;
+        interaction.cancel();
+    }
+
+    private static void copyPattern(int pattern) {
+        var info = ClientState.MODEL.patterns.get(pattern);
+        if (info == null) return;
+        Minecraft.getInstance().keyboardHandler.setClipboard(TreeActions.patternText(info));
+        notice = "Pattern copied to clipboard";
+        noticeUntil = Util.getMillis() + 2200;
+        popup = Popup.NONE;
+    }
+
+    private static void popupButton(GuiGraphics g, Font font, int x, int y, int width, String label,
+            int mx, int my, Runnable action) {
+        Surface surface = mx >= x && mx < x + width && my >= y && my < y + 16 ? BUTTON_HOVER : BUTTON;
+        bevel(g, x, y, x + width, y + 16, theme.fill(surface), theme.bevel(), theme.border());
+        g.drawString(font, font.plainSubstrByWidth(label, width - 8), x + 4, y + 4, ink(TEXT, surface), false);
+        popupHits.add(new Hit(x, y, x + width, y + 16, action, null));
+    }
+
+    private static void drawPopup(GuiGraphics g, Font font, int mx, int my, int sw, int sh) {
+        var model = ClientState.MODEL;
+        if (!model.hasJob || model.jobUid != popupJob) { popup = Popup.NONE; return; }
+        beginUiLayer(g);
+        hoverPanel = null;
+        hoverPattern = null;
+        hoveredNode = null;
+        hoveredKey = null;
+        var step = model.states.get(popupPattern);
+        int width = Math.min(popup == Popup.RECIPE ? 220 : 440, sw - 20);
+        int height = popup == Popup.RECIPE ? 53 : Math.min(sh - 24, 46 + (step == null ? 1 : step.machines().size()) * 36);
+        int x = Math.max(10, Math.min(sw - width - 10, popupX));
+        int y = Math.max(10, Math.min(sh - height - 10, popupY));
+        popupLeft = x; popupTop = y; popupRight = x + width; popupBottom = y + height;
+        var pose = g.pose();
+        pose.pushPose();
+        pose.translate(0, 0, 100);
+        bevel(g, x, y, x + width, y + height, theme.fill(TOOLTIP), tip(ACCENT), theme.border());
+        String title = popup == Popup.MACHINES ? "Associated machines" : "Recipe actions";
+        g.drawString(font, title, x + 7, y + 7, tip(TEXT), false);
+        popupButton(g, font, x + width - 24, y + 3, 19, "x", mx, my, () -> popup = Popup.NONE);
+        if (popup == Popup.RECIPE) {
+            popupButton(g, font, x + 7, y + 27, width - 14, "Copy pattern", mx, my, () -> copyPattern(popupPattern));
+        } else if (popup == Popup.MACHINES) {
+            int top = y + 25, bottom = y + height - 17;
+            var machines = step == null ? List.<MachineInfo>of() : step.machines();
+            popupMaxScroll = Math.max(0, machines.size() * 36 - (bottom - top));
+            popupScroll = Math.min(popupScroll, popupMaxScroll);
+            PanelRequest hovered = null;
+            g.enableScissor(x + 2, top, x + width - 2, bottom);
+            for (int i = 0; i < machines.size(); i++) {
+                var machine = machines.get(i);
+                int ry = top + i * 36 - popupScroll;
+                if (ry + 36 <= top || ry >= bottom) continue;
+                boolean over = mx >= x + 4 && mx < x + width - 4 && my >= Math.max(top, ry) && my < Math.min(bottom, ry + 35);
+                Surface surface = over ? CHIP_HOVER : CHIP;
+                g.fill(x + 4, ry, x + width - 4, ry + 35, theme.fill(surface));
+                g.renderItem(machine.icon(), x + 8, ry + 7);
+                g.drawString(font, font.plainSubstrByWidth(machine.name().getString(), width - 40), x + 30, ry + 3, ink(TEXT, surface), false);
+                String pos = machine.pos().getX() + ", " + machine.pos().getY() + ", " + machine.pos().getZ();
+                g.drawString(font, font.plainSubstrByWidth(chipStatus(machine) + " · " + pos, width - 40), x + 30, ry + 13, ink(machineRole(machine), surface), false);
+                g.drawString(font, font.plainSubstrByWidth(machineLocation(machine), width - 40), x + 30, ry + 23, ink(MUTED, surface), false);
+                popupHits.add(new Hit(x + 4, Math.max(top, ry), x + width - 4, Math.min(bottom, ry + 35), () -> {
+                    var current = ClientState.MODEL.states.get(popupPattern);
+                    if (current == null) return;
+                    for (var candidate : current.machines()) {
+                        if (candidate.pos().equals(machine.pos()) && candidate.dimension().equals(machine.dimension())) {
+                            highlight(candidate, Screen.hasShiftDown());
+                            return;
+                        }
+                    }
+                }, null));
+                if (over) hovered = new PanelRequest(machine, step, machine.workingOnThisStep(step.inMachines()));
+            }
+            g.disableScissor();
+            g.drawString(font, "Click to highlight · Shift-click keeps open", x + 7, y + height - 12, tip(MUTED), false);
+            if (hovered != null) drawMachinePanel(g, font, hovered, mx, my, sw, sh);
+        }
+        pose.popPose();
+    }
+
     // ============================================================================================
     // input
 
@@ -1249,6 +1430,26 @@ public final class TreeOverlay {
         e.setCanceled(true);
         interaction.cancel();
         double mx = e.getMouseX(), my = e.getMouseY();
+        if (popup != Popup.NONE) {
+            if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                for (var hit : popupHits) if (hit.contains(mx, my)) { playClick(); hit.click.run(); return; }
+            }
+            if (mx < popupLeft || mx >= popupRight || my < popupTop || my >= popupBottom) popup = Popup.NONE;
+            return;
+        }
+        if (inGraph(mx, my)) {
+            for (var hit : chipHits) if (hit.contains(mx, my)) {
+                if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT || e.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && mx >= hit.moreX) {
+                    openPopup(Popup.MACHINES, hit.pattern, (int) mx, (int) my);
+                    return;
+                }
+                if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) { highlight(hit.machine, Screen.hasShiftDown()); return; }
+            }
+            if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                var node = ClientState.MODEL.nodeAt((mx - gx0) / camera.zoom + camera.x, (my - gy0) / camera.zoom + camera.y);
+                if (node != null && !node.isLeaf()) { openPopup(Popup.RECIPE, node.patternId, (int) mx, (int) my); return; }
+            }
+        }
         if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             for (var hit : hits) {
                 if (hit.contains(mx, my) && hit.click != null) {
@@ -1256,10 +1457,6 @@ public final class TreeOverlay {
                     hit.click.run();
                     return;
                 }
-            }
-            if (pendingChip != null && inGraph(mx, my) && overChip(mx, my)) {
-                highlight(pendingChip, Screen.hasShiftDown());
-                return;
             }
         }
         if (inGraph(mx, my)) {
@@ -1271,6 +1468,7 @@ public final class TreeOverlay {
     public static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
+        if (popup != Popup.NONE) return;
         double mx = e.getMouseX(), my = e.getMouseY();
         if (interaction.release(ClientState.MODEL, camera, e.getButton(), mx - gx0, my - gy0, inGraph(mx, my))) {
             playClick();
@@ -1281,6 +1479,7 @@ public final class TreeOverlay {
     public static void onMouseDragged(ScreenEvent.MouseDragged.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
+        if (popup != Popup.NONE) return;
         interaction.drag(camera, e.getMouseX() - gx0, e.getMouseY() - gy0);
     }
 
@@ -1288,6 +1487,10 @@ public final class TreeOverlay {
     public static void onMouseScrolled(ScreenEvent.MouseScrolled.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
+        if (popup != Popup.NONE) {
+            popupScroll = Math.max(0, Math.min(popupMaxScroll, popupScroll + (e.getScrollDelta() > 0 ? -24 : 24)));
+            return;
+        }
         double mx = e.getMouseX(), my = e.getMouseY();
         if (overCpuList(mx, my)) {
             cpuScroll += e.getScrollDelta() > 0 ? -1 : 1;
@@ -1302,6 +1505,25 @@ public final class TreeOverlay {
         if (!active(e.getScreen())) return;
         int key = e.getKeyCode();
         var mc = Minecraft.getInstance();
+        if ((key == GLFW.GLFW_KEY_R || key == GLFW.GLFW_KEY_U) && hoveredKey != null) {
+            e.setCanceled(true);
+            if (!dev.ae2lattice.client.compat.EmiRecipeView.browse(hoveredKey, key == GLFW.GLFW_KEY_U)) {
+                notice = "EMI is unavailable for this ingredient";
+                noticeUntil = Util.getMillis() + 2200;
+            }
+            return;
+        }
+        if (popup != Popup.NONE) {
+            e.setCanceled(true);
+            if (key == GLFW.GLFW_KEY_ESCAPE) popup = Popup.NONE;
+            return;
+        }
+        if (key == GLFW.GLFW_KEY_C && Screen.hasControlDown()) {
+            var node = hoveredNode != null ? hoveredNode : ClientState.MODEL.focusedNode();
+            if (node != null) copyPattern(node.patternId);
+            e.setCanceled(true);
+            return;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE || mc.options.keyInventory.matches(key, e.getScanCode())) return; // let it close
         e.setCanceled(true);
         if (key == GLFW.GLFW_KEY_F) needFit = true;
@@ -1316,21 +1538,6 @@ public final class TreeOverlay {
 
     private static boolean inGraph(double x, double y) {
         return x >= gx0 && x < gx1 && y >= gy0 && y < gy1;
-    }
-
-    private static boolean overChip(double mx, double my) {
-        double wx = (mx - gx0) / camera.zoom + camera.x, wy = (my - gy0) / camera.zoom + camera.y;
-        for (var n : ClientState.MODEL.nodes) {
-            if (!ClientState.MODEL.visible(n)) continue;
-            var s = ClientState.MODEL.state(n);
-            if (s == null || s.machines().isEmpty()) continue;
-            int cx0 = Math.round(n.x) + 6, cy0 = Math.round(n.y) + TreeModel.NODE_H + 1;
-            if (wx >= cx0 && wx < cx0 + TreeModel.NODE_W - 12 && wy >= cy0 && wy < cy0 + TreeModel.CHIP_H) {
-                pendingChip = s.machines().get(0);
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void highlight(MachineInfo m, boolean keepOpen) {
@@ -1410,6 +1617,13 @@ public final class TreeOverlay {
         g.fill(x0, y0, x1, y1, br);
         g.fill(x0, y0, x1 - 1, y1 - 1, tl);
         g.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, fill);
+    }
+
+    /** Item renderers add their own Z offsets. Finish the previous layer and discard its depth,
+     * rather than escalating popup Z until nested icons exceed Minecraft's GUI projection. */
+    private static void beginUiLayer(GuiGraphics g) {
+        g.flush();
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
     }
 
     private static void line(GuiGraphics g, int x1, int y1, int x2, int y2, int col) {
