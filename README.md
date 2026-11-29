@@ -18,6 +18,8 @@ connects, which machine is working on it, and what that machine is actually doin
   contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
   their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **Hover a recipe card** to see its encoded pattern's inputs and outputs, including item/fluid icons,
+  per-craft quantities, and byproducts. This only needs a client update.
 - **Focus a recipe**: click its card to highlight it and show only that step and its upstream ingredients
   and recipes. Click another visible card to change focus, or the background to show the full tree again.
   Dragging still pans; **Fit** (`F`) frames the visible branch. Focus stays selected during live updates

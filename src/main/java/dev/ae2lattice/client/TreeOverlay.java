@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 import appeng.api.client.AEKeyRendering;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AmountFormat;
+import appeng.api.stacks.GenericStack;
 import appeng.client.gui.me.crafting.CraftingCPUScreen;
 import appeng.menu.me.crafting.CraftingCPUMenu;
 import appeng.menu.me.crafting.CraftingStatusMenu;
@@ -34,13 +35,16 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.datafixers.util.Either;
 import net.minecraftforge.eventbus.api.EventPriority;
 
 /**
@@ -439,6 +443,7 @@ public final class TreeOverlay {
 
         List<Component> tooltip = null;
         hoverPanel = null;
+        hoverPattern = null;
         g.enableScissor(gx0, gy0, gx1, gy1);
         if (!ClientState.serverHasLattice()) {
             centered(g, font, "Lattice isn't installed on this server.", ink(ERROR, CANVAS));
@@ -484,6 +489,8 @@ public final class TreeOverlay {
             if (hit.contains(mx, my) && (hit.tooltip != null || hit.rich != null)) {
                 tooltip = hit.tooltip;
                 rich = hit.rich;
+                hoverPanel = null;
+                hoverPattern = null;
                 break;
             }
         }
@@ -491,6 +498,8 @@ public final class TreeOverlay {
             g.renderComponentTooltipFromElements(font, rich, mx, my, ItemStack.EMPTY);
         } else if (hoverPanel != null) {
             drawMachinePanel(g, font, hoverPanel, mx, my, w, h);
+        } else if (hoverPattern != null) {
+            g.renderComponentTooltipFromElements(font, hoverPattern, mx, my, ItemStack.EMPTY);
         } else if (tooltip != null) {
             List<FormattedCharSequence> lines = new ArrayList<>();
             for (var c : tooltip) lines.add(c.getVisualOrderText());
@@ -666,7 +675,10 @@ public final class TreeOverlay {
 
         List<Component> tooltip = null;
         boolean hoverNode = mouseInGraph && wmx >= x && wmx < x + W && wmy >= y && wmy < y + H;
-        if (hoverNode) tooltip = nodeTooltip(model, n, st);
+        if (hoverNode) {
+            tooltip = nodeTooltip(model, n, st);
+            hoverPattern = patternTooltip(model, n, tooltip);
+        }
 
         // machine chip
         if (s != null && !s.machines().isEmpty()) {
@@ -728,6 +740,9 @@ public final class TreeOverlay {
 
     @Nullable
     private static PanelRequest hoverPanel;
+
+    @Nullable
+    private static List<Either<FormattedText, TooltipComponent>> hoverPattern;
 
     private static final int SLOT = 18;
 
@@ -927,6 +942,36 @@ public final class TreeOverlay {
                 : "Click to focus this step and its ingredients")
                 .withStyle(style -> style.withColor(tip(ACCENT) & 0xFFFFFF)));
         return out;
+    }
+
+    /** Show the exact pattern attached to this step, even if its machine is busy with a different recipe. */
+    @Nullable
+    private static List<Either<FormattedText, TooltipComponent>> patternTooltip(
+            TreeModel model, Node node, List<Component> status) {
+        var pattern = model.patterns.get(node.patternId);
+        if (node.isLeaf() || pattern == null) return null;
+        var out = new ArrayList<Either<FormattedText, TooltipComponent>>();
+        // Keep progress above the pattern and the click-to-focus hint below it.
+        for (int i = 0; i < status.size() - 1; i++) out.add(Either.left(status.get(i)));
+        appendPatternStacks(out, "Pattern inputs · per craft", pattern.inputs());
+        appendPatternStacks(out, "Pattern outputs · per craft", pattern.outputs());
+        out.add(Either.left(status.get(status.size() - 1)));
+        return out;
+    }
+
+    private static void appendPatternStacks(List<Either<FormattedText, TooltipComponent>> out,
+            String heading, List<GenericStack> stacks) {
+        out.add(Either.left(Component.literal(heading).withStyle(style -> style.withColor(tip(ACCENT) & 0xFFFFFF))));
+        if (stacks.isEmpty()) {
+            out.add(Either.left(Component.literal("None").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+        }
+        for (var stack : stacks) {
+            // FULL preserves exact long quantities and the key's fluid units; these are per-pattern amounts.
+            var text = Component.literal(stack.what().formatAmount(stack.amount(), AmountFormat.FULL) + " ")
+                    .append(stack.what().getDisplayName())
+                    .withStyle(style -> style.withColor(tip(TEXT) & 0xFFFFFF));
+            out.add(Either.right(new IconLine(stack.what(), text)));
+        }
     }
 
     private static List<Component> chipTooltip(List<MachineInfo> ms) {

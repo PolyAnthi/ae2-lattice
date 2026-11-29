@@ -1,5 +1,7 @@
 ## 1.0.1
 
+- Hover a recipe card to see its pattern inputs and outputs with item/fluid icons and full per-craft
+  quantities, including byproducts. Uses existing pattern snapshots; only the client needs updating.
 - Click a recipe card to highlight it and show only that step and its upstream recipes/materials.
   Click another visible card to change focus, or the background to restore the full tree. Focus survives
   live updates; Fit frames the visible branch, and dragging/machine clicks keep their existing actions.
