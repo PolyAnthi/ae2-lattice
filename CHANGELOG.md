@@ -1,5 +1,8 @@
 ## 1.0.1
 
+- Show consumed secondary outputs on their recipe card, with separate connection ports and routes for
+  multiple ingredients from the same recipe. Keep unused byproducts in the pattern hover and preserve
+  recipe-specific machine counts. Fit, focus, and card spacing include the extra output rows. Client only.
 - Add a client-only waiting label below to-do cards without a reported machine. Count distinct encoded
   ingredients short of one craft using the CPU's ready stock; hovering lists exact shortfalls and
   distinguishes missing machine data from provider entries hidden by the client. Keep reported busy

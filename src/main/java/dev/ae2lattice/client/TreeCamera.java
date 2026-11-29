@@ -13,7 +13,7 @@ final class TreeCamera {
             minX = Math.min(minX, node.x);
             minY = Math.min(minY, node.y);
             maxX = Math.max(maxX, node.x + TreeModel.NODE_W);
-            maxY = Math.max(maxY, node.y + TreeModel.NODE_H + TreeModel.CHIP_H);
+            maxY = Math.max(maxY, node.y + node.height() + TreeModel.CHIP_H);
         }
         float graphWidth = maxX - minX + 40;
         float graphHeight = maxY - minY + 40;

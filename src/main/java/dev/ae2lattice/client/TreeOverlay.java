@@ -617,27 +617,7 @@ public final class TreeOverlay {
      * source and its own entry point on the target (spread over the box height), so no two lines share a segment.
      */
     private static int[][] edgePath(Edge e) {
-        int H = TreeModel.NODE_H;
-        // ports ordered by where the other card sits (top card -> top port), so neighbouring lines never cross
-        int outIdx = 0, inIdx = 0;
-        for (var o : e.from.out) if (o != e && (o.to.y < e.to.y || (o.to.y == e.to.y && o.to.x < e.to.x))) outIdx++;
-        for (var o : e.to.in) if (o != e && (o.from.y < e.from.y || (o.from.y == e.from.y && o.from.x < e.from.x))) inIdx++;
-        int outN = Math.max(1, e.from.out.size()), inN = Math.max(1, e.to.in.size());
-        int x1 = (int) e.from.x + TreeModel.NODE_W, y1 = (int) e.from.y + H * (outIdx + 1) / (outN + 1);
-        int x2 = (int) e.to.x, y2 = (int) e.to.y + H * (inIdx + 1) / (inN + 1);
-        // vertical lane: sources above the card nest top-down, sources below nest bottom-up
-        // (outermost source gets the lane closest to the card) -> lines into one card never cross
-        float ty = e.to.y + H / 2f, sy = e.from.y + H / 2f;
-        boolean above = sy < ty;
-        int lane = 0;
-        for (var o : e.to.in) {
-            if (o == e) continue;
-            float oy = o.from.y + H / 2f;
-            if ((oy < ty) != above) continue;
-            if (above ? oy < sy : oy > sy) lane++;
-        }
-        int xm = x2 - 8 - lane * 4;
-        return new int[][] { { x1, y1 }, { xm, y1 }, { xm, y2 }, { x2, y2 } };
+        return TreeActions.edgePath(e);
     }
 
     private static void drawEdge(GuiGraphics g, Font font, TreeModel model, Edge e, long now) {
@@ -671,7 +651,7 @@ public final class TreeOverlay {
         var ks = model.keys.get(n.key);
         int x = Math.round(n.x), y = Math.round(n.y);
         if (st == Status.STALLED) x += (int) Math.round(Math.sin(now / 35.0));
-        int W = TreeModel.NODE_W, H = TreeModel.NODE_H;
+        int W = TreeModel.NODE_W, H = n.height();
 
         Surface surface = switch (st) {
             case CRAFTING -> CRAFT;
@@ -701,7 +681,8 @@ public final class TreeOverlay {
         g.drawString(font, name, x + 23, y + 4, ink(st == Status.DONE ? MUTED : TEXT, surface), false);
 
         List<Component> lines = new ArrayList<>(3);
-        if (n == model.root && model.last != null && model.last.finalOutput != null) {
+        if (n == model.root && model.last != null && model.last.finalOutput != null
+                && n.key.equals(model.last.finalOutput.what())) {
             long total = model.last.finalOutput.amount();
             lines.add(cardLine("Done " + fmt(n.key, total - model.last.remainingAmount) + "/" + fmt(n.key, total), TEXT, surface));
         } else if (ks != null && ks.stored() > 0) {
@@ -735,12 +716,33 @@ public final class TreeOverlay {
         }
         pose.popPose();
 
+        // Byproducts belong to this same recipe/machine. Show their encoded amounts, never duplicate
+        // the primary output's in-machine count onto a different item or fluid.
+        for (int i = 0; i < n.secondaryOutputs.size(); i++) {
+            var output = n.secondaryOutputs.get(i);
+            int rowY = y + TreeModel.NODE_H + i * TreeModel.OUTPUT_ROW_H;
+            g.fill(x + 3, rowY, x + W - 3, rowY + 1, theme.border());
+            AEKeyRendering.drawInGui(mc, g, x + 4, rowY + 4, output.what());
+            String outputName = font.plainSubstrByWidth(output.what().getDisplayName().getString(), W - 26);
+            g.drawString(font, outputName, x + 23, rowY + 3, ink(TEXT, surface), false);
+            String amount = fmt(output.what(), output.amount()) + " per craft";
+            if (n == model.root && model.last != null && model.last.finalOutput != null
+                    && output.what().equals(model.last.finalOutput.what())) {
+                long total = model.last.finalOutput.amount();
+                amount = "Done " + fmt(output.what(), total - model.last.remainingAmount) + "/" + fmt(output.what(), total);
+            }
+            pose.pushPose();
+            pose.translate(x + 23, rowY + 14, 0);
+            pose.scale(0.62f, 0.62f, 1);
+            g.drawString(font, amount, 0, 0, ink(MUTED, surface), false);
+            pose.popPose();
+        }
 
         List<Component> tooltip = null;
         boolean hoverNode = mouseInGraph && wmx >= x && wmx < x + W && wmy >= y && wmy < y + H;
         if (hoverNode) {
             hoveredNode = n;
-            hoveredKey = n.key;
+            hoveredKey = n.outputAt(wmy - y);
             tooltip = nodeTooltip(model, n, st);
             hoverPattern = patternTooltip(model, n, tooltip);
         }

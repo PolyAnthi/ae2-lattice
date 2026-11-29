@@ -18,6 +18,10 @@ connects, which machine is working on it, and what that machine is actually doin
   contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
   their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **Used byproducts** appear as extra output rows on the same recipe card when another step uses them
+  (or the job requests that output). Each ingredient has its own connection, including chlorine and hydrogen
+  from the same recipe. Secondary rows show encoded amounts per craft; the machine and primary-output
+  progress remain shared by the recipe. Unused byproducts stay in the full pattern hover. Client update only.
 - **Waiting ingredients**: a to-do card without a reported machine shows `Waiting on N ingredients`
   when the next encoded craft lacks inputs in the CPU. This counts distinct ingredient types, including
   fluids; hover for exact shortfalls. In-flight items and stock elsewhere are not ready in this CPU.

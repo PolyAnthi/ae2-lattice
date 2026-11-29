@@ -29,6 +29,40 @@ final class TreeActions {
         for (var stack : stacks) text.append("  ").append(stack.what().formatAmount(stack.amount(), AmountFormat.FULL))
                 .append(" ").append(stack.what().getDisplayName().getString()).append('\n');
     }
+
+    /** Separate ports and lanes even when two ingredients come from the very same recipe card. */
+    static int[][] edgePath(TreeModel.Edge edge) {
+        var outputs = edge.from.out.stream().filter(e -> e.key.equals(edge.key))
+                .sorted(java.util.Comparator.comparingDouble((TreeModel.Edge e) -> e.to.y)
+                        .thenComparingDouble(e -> e.to.x)).toList();
+        var inputs = edge.to.in.stream()
+                .sorted(java.util.Comparator.comparingDouble(TreeActions::sourceY)
+                        .thenComparingDouble(e -> e.from.x)).toList();
+        int rowTop = edge.from.outputTop(edge.key);
+        int rowHeight = rowTop == 0 ? TreeModel.NODE_H : TreeModel.OUTPUT_ROW_H;
+        int x1 = Math.round(edge.from.x) + TreeModel.NODE_W;
+        int y1 = Math.round(edge.from.y) + rowTop + rowHeight * (outputs.indexOf(edge) + 1) / (outputs.size() + 1);
+        int x2 = Math.round(edge.to.x);
+        int y2 = Math.round(edge.to.y) + edge.to.height() * (inputs.indexOf(edge) + 1) / (inputs.size() + 1);
+        double targetY = edge.to.y + edge.to.height() / 2.0;
+        double sourceY = sourceY(edge);
+        boolean above = sourceY < targetY;
+        int lane = 0;
+        for (var other : inputs) {
+            if (other == edge || (sourceY(other) < targetY) != above) continue;
+            double otherY = sourceY(other);
+            if ((above ? otherY < sourceY : otherY > sourceY)
+                    || (otherY == sourceY && inputs.indexOf(other) < inputs.indexOf(edge))) lane++;
+        }
+        int middleX = x2 - 8 - lane * 4;
+        return new int[][] {{x1, y1}, {middleX, y1}, {middleX, y2}, {x2, y2}};
+    }
+
+    private static double sourceY(TreeModel.Edge edge) {
+        int top = edge.from.outputTop(edge.key);
+        return edge.from.y + top + (top == 0 ? TreeModel.NODE_H : TreeModel.OUTPUT_ROW_H) / 2.0;
+    }
+
     static double distanceToPath(int[][] path, double x, double y) {
         double best = Double.POSITIVE_INFINITY;
         for (int i = 1; i < path.length; i++) {

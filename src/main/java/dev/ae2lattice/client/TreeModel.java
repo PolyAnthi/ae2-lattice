@@ -25,6 +25,7 @@ import dev.ae2lattice.net.SnapshotData.PatternState;
 /** Client-side graph of the running job: one node per pattern (step), plus leaf nodes for raw materials. */
 public final class TreeModel {
     public static final int NODE_W = 120, NODE_H = 30, CHIP_H = 12, COL_W = 185, ROW_H = 56;
+    public static final int OUTPUT_ROW_H = 24;
 
     public enum Status { DONE, AVAILABLE, SCHEDULED, QUEUED, CRAFTING, STALLED }
 
@@ -35,6 +36,8 @@ public final class TreeModel {
         int rank = -1;
         public final List<Edge> in = new ArrayList<>();
         public final List<Edge> out = new ArrayList<>();
+        /** Secondary outputs actually connected to consumers (or requested as the job output). */
+        public final List<GenericStack> secondaryOutputs = new ArrayList<>();
         public long pulseUntil;
         public boolean critical;
 
@@ -45,6 +48,22 @@ public final class TreeModel {
 
         public boolean isLeaf() {
             return patternId < 0;
+        }
+
+        public int height() {
+            return NODE_H + secondaryOutputs.size() * OUTPUT_ROW_H;
+        }
+
+        int outputTop(AEKey output) {
+            for (int i = 0; i < secondaryOutputs.size(); i++) {
+                if (secondaryOutputs.get(i).what().equals(output)) return NODE_H + i * OUTPUT_ROW_H;
+            }
+            return 0;
+        }
+
+        AEKey outputAt(double localY) {
+            int row = (int) Math.floor((localY - NODE_H) / OUTPUT_ROW_H);
+            return row >= 0 && row < secondaryOutputs.size() ? secondaryOutputs.get(row).what() : key;
         }
     }
 
@@ -152,7 +171,7 @@ public final class TreeModel {
         for (var p : patterns.values()) {
             var to = byPattern.get(p.id());
             if (to == null) continue;
-            Map<Node, Edge> merged = new IdentityHashMap<>();
+            Map<AEKey, Edge> merged = new LinkedHashMap<>();
             for (GenericStack in : p.inputs()) {
                 Node from = producer.get(in.what());
                 if (from == null || from == to) {
@@ -162,13 +181,13 @@ public final class TreeModel {
                         return leaf;
                     });
                 }
-                var existing = merged.get(from);
-                if (existing != null && existing.key.equals(in.what())) {
+                var existing = merged.get(in.what());
+                if (existing != null) {
                     existing.perRun += in.amount();
                     continue;
                 }
                 var e = new Edge(from, to, in.what(), in.amount());
-                merged.put(from, e);
+                merged.put(in.what(), e);
                 edges.add(e);
                 from.out.add(e);
                 to.in.add(e);
@@ -197,6 +216,18 @@ public final class TreeModel {
                     return leaf;
                 });
             }
+        }
+        for (var n : byPattern.values()) {
+            Set<AEKey> used = new LinkedHashSet<>();
+            for (var edge : n.out) used.add(edge.key);
+            if (n == root && last != null && last.finalOutput != null) used.add(last.finalOutput.what());
+            var outputs = new LinkedHashMap<AEKey, Long>();
+            for (var output : patterns.get(n.patternId).outputs()) {
+                if (!output.what().equals(n.key) && used.contains(output.what())) {
+                    outputs.merge(output.what(), output.amount(), Long::sum);
+                }
+            }
+            outputs.forEach((key, amount) -> n.secondaryOutputs.add(new GenericStack(key, amount)));
         }
         layout();
         // Snapshots replace node objects, but pattern IDs (and raw-material keys) identify the same step.
@@ -246,7 +277,7 @@ public final class TreeModel {
         for (var node : nodes) {
             if (!visible(node)) continue;
             int nx = Math.round(node.x), ny = Math.round(node.y);
-            if (x >= nx && x < nx + NODE_W && y >= ny && y < ny + NODE_H) return node;
+            if (x >= nx && x < nx + NODE_W && y >= ny && y < ny + node.height()) return node;
         }
         return null;
     }
@@ -282,7 +313,7 @@ public final class TreeModel {
             float shift = 0;
             for (int i = 0; i < ds.size(); i++) {
                 ys[i] = Math.max(ds.get(i).d, prev + ROW_H);
-                prev = ys[i];
+                prev = ys[i] + ds.get(i).n.height() - NODE_H;
                 shift += ds.get(i).d - ys[i];
             }
             if (!ds.isEmpty()) shift /= ds.size();
@@ -299,7 +330,7 @@ public final class TreeModel {
             minX = Math.min(minX, n.x);
             minY = Math.min(minY, n.y);
             maxX = Math.max(maxX, n.x + NODE_W);
-            maxY = Math.max(maxY, n.y + NODE_H + CHIP_H);
+            maxY = Math.max(maxY, n.y + n.height() + CHIP_H);
         }
     }
 
