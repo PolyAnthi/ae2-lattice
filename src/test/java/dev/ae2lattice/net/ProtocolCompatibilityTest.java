@@ -4,6 +4,10 @@ import java.util.List;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -11,6 +15,53 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 
 public class ProtocolCompatibilityTest {
+    @Test
+    public void oldClientKeepsConfirmedBusyDestinationWithoutClaimingAnotherCpusProgress() {
+        var data = currentSnapshot(3);
+        var machine = new SnapshotData.MachineInfo(new BlockPos(1, 64, 2), new ResourceLocation("minecraft", "overworld"),
+                null, Component.literal("Mixer"), SnapshotData.MachineState.WORKING, 50, 100, null,
+                SnapshotData.Target.OTHER, null, List.of(), List.of(), new ResourceLocation("gtceu", "other_recipe"));
+        data.states = List.of(new SnapshotData.PatternState(3, 5, 3, 21, List.of(machine), Component.literal("CPU 2")));
+        var buffer = emptyItemsBuffer();
+        try {
+            data.write(buffer);
+            var old = dev.ae2lattice.net.legacy.SnapshotData.read(buffer);
+            var step = old.states.get(0);
+            assertEquals(3, step.inMachines());
+            assertEquals(1, step.machines().size());
+            var decoded = step.machines().get(0);
+            assertEquals(machine.pos(), decoded.pos());
+            assertEquals(machine.recipeId(), decoded.recipeId());
+            assertEquals(50, decoded.progress());
+            assertFalse(decoded.workingOnThisStep(step.inMachines()));
+            assertEquals(0, buffer.readableBytes());
+            // Old-server encoding is still understood by this client, including the busy association.
+            buffer.clear();
+            old.write(buffer);
+            var current = SnapshotData.read(buffer);
+            assertEquals(machine, current.states.get(0).machines().get(0));
+            assertFalse(current.states.get(0).machines().get(0).workingOnThisStep(3));
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    /** Empty-item wire bytes without booting Forge's transformed item registries in this unit test. */
+    private static FriendlyByteBuf emptyItemsBuffer() {
+        return new FriendlyByteBuf(Unpooled.buffer()) {
+            @Override public FriendlyByteBuf writeItem(ItemStack stack) {
+                org.junit.Assert.assertNull(stack);
+                writeBoolean(false);
+                return this;
+            }
+            @Override public ItemStack readItem() {
+                assertFalse(readBoolean());
+                return null;
+            }
+        };
+    }
+
     @Test
     public void oldClientDecodesNewServerSnapshotWithKnownRecipeCounts() {
         var data = currentSnapshot(12);

@@ -49,8 +49,9 @@ public final class PatternTrack {
 
         boolean include(Target target, boolean exactRecipe) {
             if (target == Target.THIS_STEP && exactRecipe) confirmed = true;
-            return !requiresRecipeMatch || (target == Target.THIS_STEP && exactRecipe)
-                    || (target == Target.UNKNOWN && confirmed);
+            // Once this route is confirmed for the pattern, keep its busy/queued preview too.
+            // The caller still attributes current progress to THIS_STEP or OTHER independently.
+            return !requiresRecipeMatch || confirmed;
         }
     }
 

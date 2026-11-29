@@ -88,6 +88,7 @@ final class SnapshotBuilder {
         var server = cpu.getLevel() != null ? cpu.getLevel().getServer() : null;
         // Shared subnets may be candidates for many patterns; probe each location once per snapshot.
         var readings = new HashMap<String, MachineProbe.Reading>();
+        var associations = activeMachineAssociations(cpu);
         Set<AEKey> keys = new LinkedHashSet<>();
         for (var pt : jt.patterns.values()) {
             var tp = tasks.get(pt.details);
@@ -107,6 +108,7 @@ final class SnapshotBuilder {
                 pt.lastScanTick = now;
                 scanProviders(cpu, pt);
             }
+            associations.inherit(pt);
 
             // Which CPU does AE2 hand this item's outputs to next? (its own order: first CPU still waiting for it)
             var servedBy = primary == null || inMachines == 0 ? null : firstWaitingCpu(cpu, primary.what());
@@ -187,6 +189,20 @@ final class SnapshotBuilder {
     private static net.minecraft.network.chat.Component cpuName(CraftingCPUCluster c) {
         var n = c.getName();
         return n != null ? n : net.minecraft.network.chat.Component.literal("another CPU");
+    }
+
+    /** Consult other active jobs locally; no all-CPU packet stream or cross-network observations. */
+    private static MachineAssociations activeMachineAssociations(CraftingCPUCluster viewed) {
+        var result = new MachineAssociations();
+        var grid = viewed.getGrid();
+        if (grid != null && grid.getCraftingService() instanceof CraftingService service) {
+            for (var cpu : ((dev.ae2lattice.mixin.CraftingServiceAccessor) (Object) service).ae2lattice$getCpus()) {
+                if (cpu == viewed || cpu.getGrid() != grid) continue;
+                var track = LatticeTracker.get(cpu); // Ignores finished jobs and replaces stale job tracking.
+                if (track != null) result.add(track);
+            }
+        }
+        return result;
     }
 
     /**

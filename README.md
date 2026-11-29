@@ -79,7 +79,10 @@ connects, which machine is working on it, and what that machine is actually doin
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
   Shared-subnet destinations count toward a recipe's machine list only after their running recipe matches
   its consumed inputs and primary output, including fluid inputs and batch ratios. Unconfirmed destinations
-  stay hidden; confirmed machines remain associated while idle, and are excluded while running another recipe.
+  stay hidden; confirmed machines remain associated while idle or busy with another recipe. The server can
+  reuse an association observed by another active CPU on the same network, but only for the same encoded
+  pattern and a destination already present in the viewed pattern's routes. It does not copy another job's
+  counts or current-work attribution. Busy machines retain their actual recipe hover.
   The `+N` label counts additional associated machines, not every storage-bus destination on the subnet.
   This correction requires updating the server and also works with older Lattice clients.
 - **Item animations** along the lines when AE2 sends ingredients to a machine.

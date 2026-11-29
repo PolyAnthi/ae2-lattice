@@ -50,12 +50,104 @@ public class MachineAssociationTest {
     }
 
     @Test
-    public void confirmedAssociationSurvivesIdleButExcludesAnotherRunningRecipe() {
+    public void confirmedAssociationKeepsIdleAndBusyPreviewsWithoutChangingCurrentRecipeTarget() {
         var slot = slot(true);
         assertTrue(slot.include(Target.THIS_STEP, true));
         assertTrue(slot.include(Target.UNKNOWN, false));
-        assertFalse(slot.include(Target.OTHER, true));
+        assertTrue(slot.include(Target.OTHER, true));
         assertTrue(slot.include(Target.THIS_STEP, true));
+    }
+
+    @Test
+    public void anotherCpuCanConfirmTheSamePatternAndDestinationWithoutSharingCountsOrUsage() {
+        var encoded = pattern(alloy, 1, stack(input, 2));
+        var peer = new JobTrack(null);
+        var observed = peer.track(encoded);
+        observed.addMachine(destination(1, true), null, false);
+        assertTrue(observed.machines.values().iterator().next().include(Target.THIS_STEP, true));
+        peer.inflight.add(observed.id, alloy, 80);
+        var viewed = new JobTrack(null);
+        var pending = viewed.track(encoded);
+        pending.addMachine(destination(1, true), null, false);
+        viewed.inflight.add(pending.id, alloy, 3);
+        var index = new MachineAssociations();
+        index.add(peer);
+        index.inherit(pending);
+        var slot = pending.machines.values().iterator().next();
+        var busy = new MachineProbe.Reading(MachineState.WORKING, 50, 100, null, Set.of(), null,
+                List.of(), null, identity(alloy, 1, stack(otherInput, 2)));
+        assertEquals(Target.OTHER, SnapshotBuilder.targetOf(pending, busy));
+        assertTrue(slot.include(Target.OTHER, true));
+        assertFalse(slot.used);
+        assertEquals(3, viewed.inMachines(pending));
+        assertEquals(80, peer.inMachines(observed));
+    }
+
+    @Test
+    public void anotherCpusUnconfirmedSubnetCandidatesDoNotBecomeExtraMachines() {
+        var encoded = pattern(alloy, 1, stack(input, 2));
+        var peer = new JobTrack(null);
+        var observed = peer.track(encoded);
+        var viewed = new PatternTrack(8, encoded, 0);
+        for (int i = 0; i < 3; i++) {
+            observed.addMachine(destination(i, true), null, true);
+            viewed.addMachine(destination(i, true), null, false);
+        }
+        var first = observed.machines.values().iterator().next();
+        first.include(Target.THIS_STEP, true);
+        var index = new MachineAssociations();
+        index.add(peer);
+        index.inherit(viewed);
+        assertEquals(1, viewed.machines.values().stream().filter(m -> m.include(Target.OTHER, true)).count());
+    }
+
+    @Test
+    public void sharedOutputAloneDoesNotAssociateAnotherCpusMachine() {
+        var peer = new JobTrack(null);
+        var observed = peer.track(pattern(alloy, 1, stack(otherInput, 2)));
+        observed.addMachine(destination(1, false), null, true);
+        var viewed = new PatternTrack(0, pattern(alloy, 1, stack(input, 2)), 0);
+        viewed.addMachine(destination(1, true), null, false);
+        var index = new MachineAssociations();
+        index.add(peer);
+        index.inherit(viewed);
+        assertFalse(viewed.machines.values().iterator().next().confirmed);
+    }
+
+    @Test
+    public void inheritedEvidenceRequiresTheSameDimensionAndAnExistingRoute() {
+        var encoded = pattern(alloy, 1, stack(input, 2));
+        var peer = new JobTrack(null);
+        var observed = peer.track(encoded);
+        observed.addMachine(destination(1, false), null, true);
+        observed.addMachine(destination(2, false), null, true);
+        var viewed = new PatternTrack(0, encoded, 0);
+        viewed.addMachine(new MachineResolver.Target(new BlockPos(1, 64, 0), dimension("the_nether"),
+                null, Component.literal("Mixer"), true), null, false);
+        var index = new MachineAssociations();
+        index.add(peer);
+        index.inherit(viewed);
+        assertEquals(1, viewed.machines.size());
+        assertFalse(viewed.machines.values().iterator().next().confirmed);
+    }
+
+    @Test
+    public void dedicatedDispatchIsEvidenceButAnUnvisitedDedicatedPreviewIsNot() {
+        var encoded = pattern(alloy, 1, stack(input, 2));
+        var peer = new JobTrack(null);
+        var observed = peer.track(encoded);
+        observed.addMachine(destination(1, false), null, false);
+        observed.addMachine(destination(2, false), null, true);
+        var viewed = new PatternTrack(0, encoded, 0);
+        viewed.addMachine(destination(1, true), null, false);
+        viewed.addMachine(destination(2, true), null, false);
+        var index = new MachineAssociations();
+        index.add(peer);
+        index.inherit(viewed);
+        var slots = List.copyOf(viewed.machines.values());
+        assertFalse(slots.get(0).confirmed);
+        assertTrue(slots.get(1).confirmed);
+        assertFalse(slots.get(1).used);
     }
 
     @Test

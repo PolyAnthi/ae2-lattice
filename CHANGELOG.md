@@ -1,5 +1,9 @@
 ## 1.0.1
 
+- Keep confirmed machine destinations visible when they run another recipe, with busy/queued status.
+  Reuse destination evidence for the same pattern from other active CPUs on the same grid, limited to
+  known routes and matching dimension/position. Keep each job's counts and current-work attribution separate.
+  This server fix uses existing protocol-9 snapshots and benefits older clients too; no new channel is needed.
 - Show consumed secondary outputs on their recipe card, with separate connection ports and routes for
   multiple ingredients from the same recipe. Keep unused byproducts in the pattern hover and preserve
   recipe-specific machine counts. Fit, focus, and card spacing include the extra output rows. Client only.
