@@ -1,12 +1,16 @@
 package dev.ae2lattice.client;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -194,18 +198,7 @@ public final class TreeModel {
 
     private void layout() {
         if (nodes.isEmpty()) return;
-        for (var n : nodes) n.rank = -1;
-        int cap = nodes.size() + 1;
-        if (root != null) root.rank = 0;
-        relax(cap);
-        // nodes that don't lead to the root (byproducts etc.): seed them next to their consumers or at rank 1
-        for (var n : nodes) {
-            if (n.rank < 0 && n.out.stream().noneMatch(e -> e.to.rank >= 0)) {
-                n.rank = 1;
-            }
-        }
-        relax(cap);
-        for (var n : nodes) if (n.rank < 0) n.rank = 1;
+        assignRanks();
 
         int maxRank = nodes.stream().mapToInt(n -> n.rank).max().orElse(0);
         Map<Integer, List<Node>> byRank = new HashMap<>();
@@ -255,18 +248,82 @@ public final class TreeModel {
         }
     }
 
-    private void relax(int cap) {
-        boolean changed = true;
-        int guard = 0;
-        while (changed && guard++ < cap) {
-            changed = false;
-            for (var e : edges) {
-                if (e.to.rank >= 0 && e.from.rank < e.to.rank + 1 && e.to.rank + 1 <= cap) {
-                    e.from.rank = e.to.rank + 1;
-                    changed = true;
+    /**
+     * Recycled ingredients/byproducts can make the inferred recipe graph cyclic. Rank its strongly connected
+     * components instead of repeatedly increasing the ranks around each loop: that used to leave enormous
+     * empty gaps between cards. Cards in a loop share a column; every recipe and edge remains visible.
+     */
+    private void assignRanks() {
+        // Iterative postorder and reverse traversal (Kosaraju) also handle very deep crafting graphs.
+        Set<Node> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        var finished = new ArrayList<Node>();
+        record Visit(Node node, boolean exiting) {}
+        var visits = new ArrayDeque<Visit>();
+        for (var start : nodes) {
+            if (visited.contains(start)) continue;
+            visits.push(new Visit(start, false));
+            while (!visits.isEmpty()) {
+                var visit = visits.pop();
+                var node = visit.node();
+                if (visit.exiting()) {
+                    finished.add(node);
+                } else if (visited.add(node)) {
+                    visits.push(new Visit(node, true));
+                    for (var edge : node.out) {
+                        if (!visited.contains(edge.to)) visits.push(new Visit(edge.to, false));
+                    }
                 }
             }
         }
+
+        var groups = new ArrayList<RankGroup>();
+        Map<Node, RankGroup> membership = new IdentityHashMap<>();
+        var pending = new ArrayDeque<Node>();
+        for (int i = finished.size() - 1; i >= 0; i--) {
+            var start = finished.get(i);
+            if (membership.containsKey(start)) continue;
+            var group = new RankGroup();
+            groups.add(group);
+            membership.put(start, group);
+            pending.push(start);
+            while (!pending.isEmpty()) {
+                var node = pending.pop();
+                group.nodes.add(node);
+                for (var edge : node.in) {
+                    if (membership.putIfAbsent(edge.from, group) == null) pending.push(edge.from);
+                }
+            }
+        }
+
+        // The component graph is acyclic. Work from consumers towards their suppliers, once per edge.
+        for (var edge : edges) {
+            var supplier = membership.get(edge.from);
+            var consumer = membership.get(edge.to);
+            if (supplier != consumer && supplier.consumers.add(consumer)) consumer.suppliers.add(supplier);
+        }
+        var ready = new ArrayDeque<RankGroup>();
+        for (var group : groups) {
+            group.remainingConsumers = group.consumers.size();
+            if (group.remainingConsumers == 0) {
+                group.rank = group == membership.get(root) ? 0 : 1;
+                ready.add(group);
+            }
+        }
+        while (!ready.isEmpty()) {
+            var consumer = ready.remove();
+            for (var node : consumer.nodes) node.rank = consumer.rank;
+            for (var supplier : consumer.suppliers) {
+                supplier.rank = Math.max(supplier.rank, consumer.rank + 1);
+                if (--supplier.remainingConsumers == 0) ready.add(supplier);
+            }
+        }
+    }
+
+    private static final class RankGroup {
+        final List<Node> nodes = new ArrayList<>();
+        final Set<RankGroup> consumers = new LinkedHashSet<>();
+        final List<RankGroup> suppliers = new ArrayList<>();
+        int remainingConsumers, rank;
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -1,5 +1,8 @@
 ## 1.0.1
 
+- Fix blank crafting trees caused by dependency loops stretching the layout across empty columns.
+  Keep cyclic recipes together and let Fit show every card in large graphs, with smooth zooming
+  afterwards. Client update only; server data and protocol 9 are unchanged.
 - Fix shared-subnet machine counts: require a matching current recipe before associating a subnet
   destination with a step, comparing consumed inputs, fluids, and amounts relative to the primary output.
   Keep confirmed associations through idle pauses, exclude machines running different recipes, and

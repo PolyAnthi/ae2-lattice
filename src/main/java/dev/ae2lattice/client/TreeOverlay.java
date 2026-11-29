@@ -70,7 +70,7 @@ public final class TreeOverlay {
     private static WeakReference<Screen> bound = new WeakReference<>(null);
 
     // camera (world units = GUI pixels at zoom 1)
-    private static float camX, camY, zoom = 1f;
+    private static final TreeCamera camera = new TreeCamera();
     private static boolean needFit = true;
     private static boolean dragging, dragMoved;
 
@@ -510,14 +510,14 @@ public final class TreeOverlay {
 
     private static List<Component> drawGraph(GuiGraphics g, Font font, TreeModel model, int mx, int my, long now) {
         var pose = g.pose();
-        double wmx = (mx - gx0) / zoom + camX;
-        double wmy = (my - gy0) / zoom + camY;
+        double wmx = (mx - gx0) / camera.zoom + camera.x;
+        double wmy = (my - gy0) / camera.zoom + camera.y;
         boolean mouseInGraph = mx >= gx0 && mx < gx1 && my >= gy0 && my < gy1;
         List<Component> tooltip = null;
 
         pose.pushPose();
-        pose.translate(gx0 - camX * zoom, gy0 - camY * zoom, 0);
-        pose.scale(zoom, zoom, 1);
+        pose.translate(gx0 - camera.x * camera.zoom, gy0 - camera.y * camera.zoom, 0);
+        pose.scale(camera.zoom, camera.zoom, 1);
 
         // edges
         for (var e : model.edges) drawEdge(g, font, model, e, now);
@@ -1218,8 +1218,8 @@ public final class TreeOverlay {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
         if (dragging) {
-            camX -= (float) (e.getDragX() / zoom);
-            camY -= (float) (e.getDragY() / zoom);
+            camera.x -= (float) (e.getDragX() / camera.zoom);
+            camera.y -= (float) (e.getDragY() / camera.zoom);
             dragMoved = true;
         }
     }
@@ -1234,12 +1234,7 @@ public final class TreeOverlay {
             return;
         }
         if (!inGraph(mx, my)) return;
-        float nz = Math.max(0.3f, Math.min(3f, zoom * (e.getScrollDelta() > 0 ? 1.12f : 1 / 1.12f)));
-        // zoom around the cursor
-        float wx = (float) ((mx - gx0) / zoom + camX), wy = (float) ((my - gy0) / zoom + camY);
-        zoom = nz;
-        camX = (float) (wx - (mx - gx0) / zoom);
-        camY = (float) (wy - (my - gy0) / zoom);
+        camera.zoomAt(mx - gx0, my - gy0, e.getScrollDelta() > 0 ? 1.12f : 1 / 1.12f);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -1264,7 +1259,7 @@ public final class TreeOverlay {
     }
 
     private static boolean overChip(double mx, double my) {
-        double wx = (mx - gx0) / zoom + camX, wy = (my - gy0) / zoom + camY;
+        double wx = (mx - gx0) / camera.zoom + camera.x, wy = (my - gy0) / camera.zoom + camera.y;
         for (var n : ClientState.MODEL.nodes) {
             var s = ClientState.MODEL.state(n);
             if (s == null || s.machines().isEmpty()) continue;
@@ -1312,13 +1307,7 @@ public final class TreeOverlay {
     // helpers
 
     private static void fit(TreeModel m) {
-        float bw = m.maxX - m.minX + 40, bh = m.maxY - m.minY + 40;
-        float vw = gx1 - gx0, vh = gy1 - gy0;
-        if (vw <= 0 || vh <= 0) return;
-        zoom = Math.max(0.3f, Math.min(1.5f, Math.min(vw / bw, vh / bh)));
-        camX = m.minX - 20 - (vw / zoom - bw) / 2;
-        camY = m.minY - 20 - (vh / zoom - bh) / 2;
-        needFit = false;
+        if (camera.fit(m, gx1 - gx0, gy1 - gy0)) needFit = false;
     }
 
     private static int headerButton(GuiGraphics g, Font font, int right, String label, int mx, int my,
@@ -1341,8 +1330,9 @@ public final class TreeOverlay {
     }
 
     private static void drawDots(GuiGraphics g) {
-        int step = Math.max(6, Math.round(20 * zoom));
-        int ox = Math.floorMod(Math.round(-camX * zoom), step), oy = Math.floorMod(Math.round(-camY * zoom), step);
+        int step = Math.max(6, Math.round(20 * camera.zoom));
+        int ox = Math.floorMod(Math.round(-camera.x * camera.zoom), step);
+        int oy = Math.floorMod(Math.round(-camera.y * camera.zoom), step);
         for (int x = gx0 + ox; x < gx1; x += step)
             for (int y = gy0 + oy; y < gy1; y += step) g.fill(x, y, x + 1, y + 1, theme.dots());
     }
