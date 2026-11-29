@@ -29,6 +29,9 @@ connects, which machine is working on it, and what that machine is actually doin
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full
   - AE2 Molecular Assemblers: crafting progress, no power
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine
+  - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
+    their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
+    unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
 - **Hover a machine** to see its slots and tanks, and the recipe it's running (drawn by EMI if installed).
   Recipe progress animations in Lattice's hover follow the hovered machine's latest server-reported
   progress, including pauses and actual overclocked durations. EMI, LDLib, and ModularUI progress widgets

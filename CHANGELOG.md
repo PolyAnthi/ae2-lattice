@@ -1,5 +1,9 @@
 ## 1.0.1
 
+- Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
+  chained tunnels, and storage-bus subnet routes. Match tunnel type, frequency, direction, and active network;
+  deduplicate destinations and retain recipe-specific machine attribution. Also handle ordinary item/fluid
+  P2P and MAE2 Pattern P2P routes. Server update required; protocol 9 and client compatibility are unchanged.
 - Hover a recipe card to see its pattern inputs and outputs with item/fluid icons and full per-craft
   quantities, including byproducts. Uses existing pattern snapshots; only the client needs updating.
 - Click a recipe card to highlight it and show only that step and its upstream recipes/materials.

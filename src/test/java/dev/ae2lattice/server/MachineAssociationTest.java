@@ -118,6 +118,31 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void tunnelOutputsFacingTheSameControllerAreDeduplicatedAndStayShared() {
+        var first = destination(1, true);
+        var targets = MachineResolver.uniqueTargets(List.of(first, destination(1, true)));
+        assertEquals(List.of(first), targets);
+        assertTrue(targets.get(0).requiresRecipeMatch());
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
+        track.addMachine(targets.get(0), null, true);
+        var slot = track.machines.values().iterator().next();
+        assertFalse(slot.used);
+        assertFalse(slot.include(Target.UNKNOWN, false));
+        assertTrue(slot.include(Target.THIS_STEP, true));
+    }
+
+    @Test
+    public void tunnelAndDirectRoutesPreserveDimensionAndCandidateAttribution() {
+        var direct = destination(1, false);
+        assertEquals(List.of(direct), MachineResolver.uniqueTargets(List.of(destination(1, true), direct)));
+        var otherDimension = new MachineResolver.Target(direct.pos(), dimension("the_nether"), null,
+                Component.literal("Mixer"), false);
+        var targets = MachineResolver.uniqueTargets(List.of(direct, otherDimension));
+        assertEquals(2, targets.size());
+        assertTrue(targets.stream().allMatch(MachineResolver.Target::requiresRecipeMatch));
+    }
+
+    @Test
     public void missingRecipeEvidenceKeepsTheExistingUnknownMeaning() {
         var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
         assertEquals(Target.UNKNOWN, SnapshotBuilder.targetOf(track, MachineProbe.Reading.UNKNOWN));

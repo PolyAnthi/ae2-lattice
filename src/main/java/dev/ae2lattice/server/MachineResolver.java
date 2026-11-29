@@ -1,8 +1,11 @@
 package dev.ae2lattice.server;
 
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -11,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jetbrains.annotations.Nullable;
 
 import appeng.api.networking.crafting.ICraftingProvider;
+import appeng.api.networking.IGrid;
+import appeng.parts.AEBasePart;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import dev.ae2lattice.mixin.PatternProviderLogicAccessor;
 import net.minecraft.core.BlockPos;
@@ -42,23 +47,11 @@ public final class MachineResolver {
                 if (be == null || be.getLevel() == null) return out;
                 Level level = be.getLevel();
                 BlockPos pos = be.getBlockPos();
+                var routes = new ArrayList<Route>();
                 for (Direction dir : host.getTargets()) {
-                    BlockPos adj = pos.relative(dir);
-                    if (!level.isLoaded(adj)) continue;
-                    BlockEntity abe = level.getBlockEntity(adj);
-                    if (abe == null) continue;
-                    var side = dir.getOpposite();
-                    // provider -> ME interface of a subnet -> storage bus(es) -> the real machine
-                    var viaSubnet = throughSubnet(level, abe, side, ppl.getGrid());
-                    if (!viaSubnet.isEmpty()) {
-                        out.addAll(viaSubnet);
-                        continue;
-                    }
-                    boolean accepts = abe.getCapability(ForgeCapabilities.ITEM_HANDLER, side).isPresent()
-                            || abe.getCapability(ForgeCapabilities.FLUID_HANDLER, side).isPresent();
-                    if (!accepts) continue;
-                    out.add(describe(level, followMultiblock(abe).orElse(adj)));
+                    routes.add(new Route(level, pos.relative(dir), dir.getOpposite(), null, false));
                 }
+                out.addAll(followRoutes(routes, ppl.getGrid()));
                 if (out.isEmpty()) out.add(describe(level, pos)); // fall back to the provider itself
             } else {
                 // Non-AE2 providers, e.g. GregTech's ME Pattern Buffer (a multiblock part).
@@ -72,51 +65,80 @@ public final class MachineResolver {
         } catch (Throwable ignored) {
             // never let observation break crafting
         }
-        // Several outputs of one provider are possible routes, not proof that each received this pattern.
-        if (out.stream().map(t -> t.dim().location() + "@" + t.pos().asLong()).distinct().count() > 1) {
-            return out.stream().map(Target::ambiguous).toList();
+        return uniqueTargets(out);
+    }
+
+    private record Route(Level level, BlockPos pos, Direction face, @Nullable Component name, boolean shared) {}
+    private record RouteKey(ResourceKey<Level> dimension, BlockPos pos, Direction face) {}
+
+    /** Follow transport parts before inspecting the endpoint, including nested tunnels and subnet buses. */
+    private static List<Target> followRoutes(List<Route> starts, @Nullable IGrid providerGrid) {
+        var pending = new ArrayDeque<>(starts);
+        var visited = new HashSet<RouteKey>();
+        var out = new ArrayList<Target>();
+        while (!pending.isEmpty()) {
+            var route = pending.remove();
+            var level = route.level();
+            if (!visited.add(new RouteKey(level.dimension(), route.pos(), route.face()))
+                    || !level.isLoaded(route.pos())) continue;
+            var be = level.getBlockEntity(route.pos());
+            if (be == null) continue;
+            Object candidate = be;
+            if (be instanceof appeng.api.parts.IPartHost host) {
+                var part = host.getPart(route.face());
+                if (part != null) candidate = part;
+            }
+            if (candidate instanceof AEBasePart part && P2PLinks.isTransport(part)) {
+                for (var output : P2PLinks.outputs(part)) enqueueFacing(pending, output, route.name());
+                continue; // A tunnel is transport, never the machine being observed.
+            }
+            if (candidate instanceof appeng.helpers.InterfaceLogicHost
+                    && candidate instanceof appeng.api.networking.security.IActionHost host) {
+                var node = host.getActionableNode();
+                var grid = node == null ? null : node.getGrid();
+                if (grid != null && grid != providerGrid) {
+                    var name = customName(candidate);
+                    if (name == null) name = route.name();
+                    for (var type : grid.getMachineClasses()) {
+                        if (!appeng.parts.storagebus.StorageBusPart.class.isAssignableFrom(type)) continue;
+                        for (var member : grid.getMachineNodes(type)) {
+                            if (member.getOwner() instanceof appeng.parts.storagebus.StorageBusPart bus) {
+                                enqueueFacing(pending, bus, name);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+            boolean accepts = be.getCapability(ForgeCapabilities.ITEM_HANDLER, route.face()).isPresent()
+                    || be.getCapability(ForgeCapabilities.FLUID_HANDLER, route.face()).isPresent()
+                    || appeng.api.implementations.blockentities.ICraftingMachine.of(level, route.pos(), route.face(), be) != null;
+            if (!accepts) continue;
+            BlockPos pos = followMultiblock(be).orElse(route.pos());
+            if (!level.isLoaded(pos)) continue;
+            var target = describe(level, pos);
+            out.add(new Target(target.pos(), target.dim(), target.icon(),
+                    route.name() != null ? route.name() : target.name(), route.shared()));
         }
         return out;
     }
 
-    /**
-     * Subnet setups: the provider feeds an ME interface on a separate network, whose storage buses face the actual
-     * machine (e.g. an EBF's input bus + fluid hatch). Follow that, read-only, to the blocks those buses face.
-     */
-    private static List<Target> throughSubnet(Level level, BlockEntity adjacent, Direction faceTowardProvider,
-            @Nullable appeng.api.networking.IGrid providerGrid) {
-        Object candidate = adjacent;
-        if (adjacent instanceof appeng.api.parts.IPartHost ph) {
-            var part = ph.getPart(faceTowardProvider);
-            if (part != null) candidate = part;
+    private static void enqueueFacing(ArrayDeque<Route> pending, AEBasePart part, @Nullable Component name) {
+        var be = part.getBlockEntity();
+        var side = part.getSide();
+        if (be == null || be.getLevel() == null || side == null) return;
+        pending.add(new Route(be.getLevel(), be.getBlockPos().relative(side), side.getOpposite(), name, true));
+    }
+
+    static List<Target> uniqueTargets(List<Target> targets) {
+        var unique = new LinkedHashMap<String, Target>();
+        for (var target : targets) {
+            String key = target.dim().location() + "@" + target.pos().asLong();
+            unique.merge(key, target, (first, next) -> first.requiresRecipeMatch() && !next.requiresRecipeMatch() ? next : first);
         }
-        if (!(candidate instanceof appeng.helpers.InterfaceLogicHost)
-                || !(candidate instanceof appeng.api.networking.security.IActionHost ah)) return List.of();
-        var node = ah.getActionableNode();
-        var grid = node == null ? null : node.getGrid();
-        if (grid == null || grid == providerGrid) return List.of(); // same network: not a subnet setup
-        Component ifaceName = customName(candidate); // e.g. renamed in an anvil: "Kanthal EBF"
-        var res = new java.util.LinkedHashMap<String, Target>();
-        for (var cls : grid.getMachineClasses()) {
-            if (!appeng.parts.storagebus.StorageBusPart.class.isAssignableFrom(cls)) continue;
-            for (var n : grid.getMachineNodes(cls)) {
-                if (!(n.getOwner() instanceof appeng.parts.storagebus.StorageBusPart bus)) continue;
-                var busBe = bus.getBlockEntity();
-                if (busBe == null || bus.getSide() == null) continue;
-                var busLevel = busBe.getLevel();
-                if (busLevel == null) continue;
-                BlockPos tpos = busBe.getBlockPos().relative(bus.getSide());
-                if (!busLevel.isLoaded(tpos)) continue;
-                var tbe = busLevel.getBlockEntity(tpos);
-                BlockPos fin = tbe != null ? followMultiblock(tbe).orElse(tpos) : tpos;
-                res.computeIfAbsent(busLevel.dimension().location() + "@" + fin.asLong(), key -> {
-                    var t = describe(busLevel, fin);
-                    return new Target(t.pos(), t.dim(), t.icon(), ifaceName != null ? ifaceName : t.name(), true);
-                });
-                // Apply the display limit after attribution, otherwise unrelated machines can hide a match.
-            }
-        }
-        return new ArrayList<>(res.values());
+        // Several outputs are possible routes, not proof that each received this pattern.
+        return unique.size() > 1 ? unique.values().stream().map(Target::ambiguous).toList()
+                : new ArrayList<>(unique.values());
     }
 
     private static Target describe(Level level, BlockPos pos) {
