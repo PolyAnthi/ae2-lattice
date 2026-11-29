@@ -773,6 +773,7 @@ public final class TreeOverlay {
             hoveredKey = n.outputAt(wmy - y);
             tooltip = nodeTooltip(model, n, st);
             hoverPattern = patternTooltip(model, n, tooltip);
+            if (hoverPattern == null) tooltip.addAll(hoverHelp(model, n));
         }
 
         // machine chip
@@ -876,27 +877,30 @@ public final class TreeOverlay {
             TreeModel model, Node node, @Nullable List<GenericStack> missing) {
         var out = new ArrayList<Either<FormattedText, TooltipComponent>>();
         appendInputWait(out, missing);
-        out.add(Either.left(Component.literal(model.onlyProvidersReported(node)
-                ? "Only pattern providers were reported; they are hidden from the machine list."
-                : "The server has not reported a machine for this step.")
-                .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+        out.add(Either.left(cardLine("Machine not reported", MUTED, TOOLTIP)));
+        if (Screen.hasShiftDown()) {
+            if (model.onlyProvidersReported(node)) {
+                out.add(Either.left(cardLine("Only pattern providers were reported; they are hidden.", MUTED, TOOLTIP)));
+            }
+        } else {
+            out.add(Either.left(cardLine("Hold Shift for details", ACCENT, TOOLTIP)));
+        }
         return out;
     }
 
     private static void appendInputWait(List<Either<FormattedText, TooltipComponent>> out,
             @Nullable List<GenericStack> missing) {
         if (missing == null) {
-            out.add(Either.left(Component.literal("Ingredient readiness is unavailable.")
-                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+            out.add(Either.left(cardLine("Input availability unknown", MUTED, TOOLTIP)));
         } else if (missing.isEmpty()) {
-            out.add(Either.left(Component.literal("Inputs for the next encoded craft are ready in the CPU.")
-                    .withStyle(style -> style.withColor(tip(SUCCESS) & 0xFFFFFF))));
+            out.add(Either.left(cardLine("Inputs ready in CPU", SUCCESS, TOOLTIP)));
         } else {
-            appendPatternStacks(out, waitingLabel(missing.size()) + " · missing for the next craft", missing);
-            out.add(Either.left(Component.literal("Counts ingredient types; amounts above are still needed in this CPU.")
-                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
-            out.add(Either.left(Component.literal("Based on encoded inputs. Items being crafted or held elsewhere are not ready here.")
-                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+            appendPatternStacks(out, "Missing for next craft", missing);
+            if (Screen.hasShiftDown()) {
+                out.add(Either.left(cardLine(waitingLabel(missing.size()) + " (distinct types)", WARNING, TOOLTIP)));
+                out.add(Either.left(cardLine("Amounts still needed in this CPU, using encoded inputs.", MUTED, TOOLTIP)));
+                out.add(Either.left(cardLine("Items in machines or elsewhere are not ready here.", MUTED, TOOLTIP)));
+            }
         }
     }
 
@@ -910,13 +914,14 @@ public final class TreeOverlay {
 
     private static final int SLOT = 18;
 
-    /** Compact machine panel: name + position, slots in one row (in → out), real progress, one status line. */
+    /** Show current work first; Shift adds the machine's location and live inventory. */
     private static void drawMachinePanel(GuiGraphics g, Font font, PanelRequest req, int mx, int my, int sw, int sh) {
         beginUiLayer(g);
         var m = req.machine();
         var pose = g.pose();
         // ---- measure
-        var groups = m.inventory();
+        boolean details = Screen.hasShiftDown();
+        var groups = details ? m.inventory() : List.<SnapshotData.InvGroup>of();
         boolean running = m.state() == MachineState.WORKING || m.state() == MachineState.WAITING
                 || (m.hasProgress() && m.progress() > 0 && m.state() != MachineState.IDLE
                         && m.state() != MachineState.UNLOADED);
@@ -927,9 +932,11 @@ public final class TreeOverlay {
         int rowW = Math.max(Math.max(rowWidth(groups), rowWidth(recipe) + 52), emiW);
         String location = machineLocation(m);
         String pos = m.pos().getX() + " " + m.pos().getY() + " " + m.pos().getZ();
-        int headW = Math.max(font.width(location), font.width(m.name()) + 6 + (int) (font.width(pos) * 0.75f));
-        String statusLine = null;
-        int statusColor = tip(ERROR);
+        int headW = details
+                ? Math.max(font.width(location), font.width(m.name()) + 6 + (int) (font.width(pos) * 0.75f))
+                : font.width(m.name());
+        String statusLine = chipStatus(m);
+        int statusColor = tip(machineRole(m));
         var problem = m.state().problem ? m : null;
         if (problem != null) statusLine = "⚠ " + problemText(problem);
         else if (req.step().servedBy() != null) {
@@ -940,9 +947,11 @@ public final class TreeOverlay {
             statusColor = tip(WARNING);
         }
         boolean bar = req.forThisStep() && m.state() == MachineState.WORKING && m.hasProgress();
-        int w = Math.max(headW, Math.max(rowW, statusLine != null ? font.width(statusLine) : 0)) + 12;
-        int h = 6 + 22 + (emiBox != null ? emiH + 4 : 0) + (recipe.isEmpty() ? 0 : SLOT + 4) + (groups.isEmpty() ? 0 : 7 + SLOT + 2)
-                + (bar ? 6 : 0) + (statusLine != null ? 11 : 0) + 4;
+        String help = details ? "Click: highlight · Shift-click: keep open" : "Shift: inventory & location";
+        int w = Math.max(Math.max(headW, font.width(help)), Math.max(rowW, font.width(statusLine))) + 12;
+        int h = 5 + 23 + (details ? 12 : 0) + (emiBox != null ? emiH + 4 : 0)
+                + (recipe.isEmpty() ? 0 : SLOT + 4) + (groups.isEmpty() ? 0 : 7 + SLOT + 2)
+                + (bar ? 6 : 0) + 11 + 4;
         int x = mx + 12, y = my + 10;
         if (x + w > sw - 4) x = mx - 12 - w;
         if (y + h > sh - 4) y = sh - 4 - h;
@@ -955,14 +964,20 @@ public final class TreeOverlay {
 
         int cx = x + 6, cy = y + 5;
         g.drawString(font, m.name().getString(), cx, cy, tip(TEXT), false);
-        pose.pushPose();
-        pose.translate(cx + font.width(m.name()) + 6, cy + 2, 0);
-        pose.scale(0.75f, 0.75f, 1);
-        g.drawString(font, pos, 0, 0, tip(MUTED), false);
-        pose.popPose();
+        if (details) {
+            pose.pushPose();
+            pose.translate(cx + font.width(m.name()) + 6, cy + 2, 0);
+            pose.scale(0.75f, 0.75f, 1);
+            g.drawString(font, pos, 0, 0, tip(MUTED), false);
+            pose.popPose();
+        }
         cy += 11;
-        g.drawString(font, location, cx, cy, tip(MUTED), false);
+        g.drawString(font, statusLine, cx, cy, statusColor, false);
         cy += 12;
+        if (details) {
+            g.drawString(font, location, cx, cy, tip(MUTED), false);
+            cy += 12;
+        }
 
         if (emiBox != null) {
             // Keep EMI's recipe layout, but use this machine's reported progress for its animations.
@@ -989,7 +1004,7 @@ public final class TreeOverlay {
             g.fill(cx, cy + 1, cx + (int) ((x + w - 6 - cx) * frac), cy + 3, ink(SUCCESS, BUTTON));
             cy += 6;
         }
-        if (statusLine != null) g.drawString(font, statusLine, cx, cy + 1, statusColor, false);
+        g.drawString(font, help, cx, cy + 1, tip(MUTED), false);
         pose.popPose();
     }
 
@@ -1072,43 +1087,65 @@ public final class TreeOverlay {
     private static List<Component> nodeTooltip(TreeModel model, Node n, Status st) {
         var out = new ArrayList<Component>();
         out.add(n.key.getDisplayName().copy().withStyle(style -> style.withColor(tip(TEXT) & 0xFFFFFF)));
+        boolean details = Screen.hasShiftDown();
+        var counts = new ArrayList<Component>();
         var ks = model.keys.get(n.key);
-        if (ks != null) {
-            if (ks.stored() > 0) out.add(Component.literal(fmt(n.key, ks.stored()) + " ready").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
+        if (ks != null && ks.stored() > 0) {
+            counts.add(cardLine(fmt(n.key, ks.stored()) + " ready", MUTED, TOOLTIP));
         }
         long inMachines = model.inMachines(n);
-        if (inMachines > 0) out.add(Component.literal(fmt(n.key, inMachines) + " in machine").withStyle(style -> style.withColor(tip(SUCCESS) & 0xFFFFFF)));
-        else if (inMachines < 0) {
-            out.add(Component.literal("In machine: unknown (recipe history unavailable)")
-                    .withStyle(style -> style.withColor(tip(WARNING) & 0xFFFFFF)));
+        if (inMachines > 0) {
+            boolean queued = st == Status.QUEUED;
+            counts.add(cardLine(fmt(n.key, inMachines) + (queued ? " queued" : " in machine"),
+                    queued ? WARNING : SUCCESS, TOOLTIP));
+        } else if (inMachines < 0) {
+            counts.add(cardLine("In machine: unknown", WARNING, TOOLTIP));
         }
         long pending = model.pendingOutput(n);
-        if (pending > 0) out.add(Component.literal(fmt(n.key, pending) + " to do").withStyle(style -> style.withColor(tip(WARNING) & 0xFFFFFF)));
+        if (pending > 0) counts.add(cardLine(fmt(n.key, pending) + " to do", WARNING, TOOLTIP));
+        if (!counts.isEmpty()) {
+            var line = Component.empty();
+            for (int i = 0; i < counts.size(); i++) {
+                if (i > 0) line.append(cardLine(" · ", MUTED, TOOLTIP));
+                line.append(counts.get(i));
+            }
+            out.add(line);
+        }
+        if (details && inMachines < 0) out.add(cardLine("Recipe history unavailable", MUTED, TOOLTIP));
         var s = model.state(n);
         if (s != null) {
             if (s.servedBy() != null) {
-                out.add(Component.literal("Waiting: AE2 gives these outputs to ").append(s.servedBy())
+                out.add(Component.literal("Outputs go to ").append(s.servedBy())
                         .append(" first").withStyle(style -> style.withColor(tip(WARNING) & 0xFFFFFF)));
             }
-            if (s.inMachines() > 0 && s.sinceOutputTicks() >= 20) {
-                out.add(Component.literal("Last output: " + fmtDuration(s.sinceOutputTicks() * 50L) + " ago").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
+            if (s.inMachines() > 0 && s.sinceOutputTicks() >= 20
+                    && (details || (s.progressing() == null && s.sinceOutputTicks() >= 600))) {
+                out.add(cardLine("Last output: " + fmtDuration(s.sinceOutputTicks() * 50L) + " ago", MUTED, TOOLTIP));
             }
             for (var m : s.machines()) {
                 if (model.hasProblem(s) && m.state().problem) {
                     out.add(Component.literal("⚠ ").append(m.name()).append(": " + problemText(m)).withStyle(style -> style.withColor(tip(ERROR) & 0xFFFFFF)));
                 }
             }
-        } else if (n.isLeaf() && inMachines > 0) {
-            out.add(Component.literal("CPU item total; no recorded recipe").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
-        } else if (n.isLeaf() && n != model.root) {
-            out.add(Component.literal("Supplied from ME storage; may have an encoded pattern").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
+        } else if (details && n.isLeaf() && inMachines > 0) {
+            out.add(cardLine("CPU item total; no recorded recipe", MUTED, TOOLTIP));
+        } else if (details && n.isLeaf() && n != model.root) {
+            out.add(cardLine("From ME storage; may have an encoded pattern", MUTED, TOOLTIP));
         }
-        out.add(Component.literal("R: recipes · U: uses" + (n.isLeaf() ? "" : " · Ctrl+C: copy pattern · Right-click: actions"))
-                .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
-        out.add(Component.literal(n == model.focusedNode()
-                ? "Focused · click the background to show all"
-                : "Click to focus this step and its ingredients")
-                .withStyle(style -> style.withColor(tip(ACCENT) & 0xFFFFFF)));
+        return out;
+    }
+
+    /** Keep controls discoverable without repeating the full shortcut legend on every hover. */
+    private static List<Component> hoverHelp(TreeModel model, Node node) {
+        if (!Screen.hasShiftDown()) {
+            return List.of(cardLine(node == model.focusedNode()
+                    ? "Focused · Shift: details" : "Click: focus · Shift: details", ACCENT, TOOLTIP));
+        }
+        var out = new ArrayList<Component>();
+        out.add(cardLine("R: recipes · U: uses", MUTED, TOOLTIP));
+        if (!node.isLeaf()) out.add(cardLine("Ctrl+C: copy · Right-click: actions", MUTED, TOOLTIP));
+        out.add(cardLine(node == model.focusedNode()
+                ? "Focused · Click background to clear" : "Click to focus this branch", ACCENT, TOOLTIP));
         return out;
     }
 
@@ -1119,19 +1156,18 @@ public final class TreeOverlay {
         var pattern = model.patterns.get(node.patternId);
         if (node.isLeaf() || pattern == null) return null;
         var out = new ArrayList<Either<FormattedText, TooltipComponent>>();
-        // Keep progress above the pattern and the click-to-focus hint below it.
-        for (int i = 0; i < status.size() - 1; i++) out.add(Either.left(status.get(i)));
+        // Keep progress above the pattern and help below it, including for an unknown/finished count.
+        for (var line : status) out.add(Either.left(line));
         var step = model.state(node);
         if (step != null && step.remainingRuns() > 0 && step.inMachines() == 0) {
             var missing = model.missingInputs(node);
             if (missing != null && !missing.isEmpty()) {
-                out.add(Either.left(Component.literal(waitingLabel(missing.size()) + " for the next craft")
-                        .withStyle(style -> style.withColor(tip(WARNING) & 0xFFFFFF))));
+                out.add(Either.left(cardLine(waitingLabel(missing.size()), WARNING, TOOLTIP)));
             }
         }
-        appendPatternStacks(out, "Pattern inputs · per craft", pattern.inputs());
-        appendPatternStacks(out, "Pattern outputs · per craft", pattern.outputs());
-        out.add(Either.left(status.get(status.size() - 1)));
+        appendPatternStacks(out, "Inputs / craft", pattern.inputs());
+        appendPatternStacks(out, "Outputs / craft", pattern.outputs());
+        for (var line : hoverHelp(model, node)) out.add(Either.left(line));
         return out;
     }
 

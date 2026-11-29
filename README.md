@@ -29,11 +29,13 @@ connects, which machine is working on it, and what that machine is actually doin
 - **Waiting ingredients**: a to-do card without a reported machine shows `Waiting on N ingredients`
   when the next encoded craft lacks inputs in the CPU. This counts distinct ingredient types, including
   fluids; hover for exact shortfalls. In-flight items and stock elsewhere are not ready in this CPU.
-  The hover distinguishes an empty server machine list from provider entries hidden by the client.
+  Hold Shift in the hover for counting details and to distinguish an empty server machine list from
+  provider entries hidden by the client.
   If the encoded inputs are ready, it says `Machine not reported` instead of guessing why dispatch has
   not happened. Reported machines retain their current-recipe hover. This only needs a client update.
 - **Hover a recipe card** to see its encoded pattern's inputs and outputs, including item/fluid icons,
-  per-craft quantities, and byproducts. This only needs a client update.
+  per-craft quantities, and byproducts. Progress counts share one line; hold **Shift** for diagnostics
+  and keyboard shortcuts. Problems and waiting reasons stay visible normally. This only needs a client update.
 - **Focus a recipe**: click its card to highlight it and show only that step and its upstream ingredients
   and recipes. Click another visible card to change focus, or the background to show the full tree again.
   Dragging still pans; **Fit** (`F`) frames the visible branch. Focus stays selected during live updates
@@ -46,14 +48,15 @@ connects, which machine is working on it, and what that machine is actually doin
   - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
     their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
     unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
-- **Hover a machine** to see its slots and tanks, and the recipe it's running (drawn by EMI if installed).
+- **Hover a machine** to see its status and the recipe it's running (drawn by EMI if installed).
+  Hold **Shift** to add slots, tanks, coordinates, distance and dimension.
   Recipe progress animations in Lattice's hover follow the hovered machine's latest server-reported
   progress, including pauses and actual overclocked durations. EMI, LDLib, and ModularUI progress widgets
   are supported; ordinary recipe browsing keeps its demonstration animations. Missing progress does not
   animate. This only needs a client update and works with existing Lattice servers.
 - **Click a machine** to highlight it in the world (through walls).
 - **Choose a machine**: click a chip's `+N`, or right-click any machine chip, to inspect the associated
-  machines and highlight a specific one. Shift-click keeps the screen open. Hovers show distance and
+  machines and highlight a specific one. Shift-click keeps the screen open. Shift-hover shows distance and
   dimension; distances are only calculated within the same dimension. Pattern providers are excluded
   from machine lists and counts, including entries received from older servers. The client keeps the
   original snapshot for explaining missing destinations; it cannot restore machine data absent from it.
@@ -126,7 +129,7 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-Version `1.0.1` and earlier builds from this fork (`1.0.0`, client-fix, count-fix, themes, and progress-sync)
+Version `1.0.2` and earlier builds from this fork (`1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
 share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.

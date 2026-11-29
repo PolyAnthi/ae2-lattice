@@ -1,3 +1,12 @@
+## 1.0.2
+
+- Declutter recipe hovers with a single progress-count line and shorter pattern headings. Keep the
+  full pattern, waiting reasons and machine problems visible; hold Shift for diagnostics and shortcuts.
+- Keep machine hovers focused on status and the current recipe. Hold Shift for live inventory,
+  coordinates, distance and dimension. Recipe progress animations still follow the machine.
+- Shorten missing-input hovers while retaining exact shortfalls; Shift explains how they are counted.
+- Client-only UI update. Server/common code and base protocol 9 are unchanged; existing servers work.
+
 ## 1.0.1
 
 - Show AE2's synchronized `Can't Store Contents!` warning before any last-job summary or completion
