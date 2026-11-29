@@ -456,6 +456,12 @@ public final class TreeOverlay {
                             .withStyle(style -> style.withColor(tip(ERROR) & 0xFFFFFF))));
             bx = headerButton(g, font, bx, "Raw", mx, my, () -> openRaw(-1),
                     List.of(Component.literal("Raw resources for the full requested amount, ignoring stored intermediates")));
+            if (ClientFeatures.hasControl()) {
+                String label = Boolean.TRUE.equals(ClientFeatures.suspended) ? "Resume" : "Suspend";
+                headerButton(g, font, bx, label, mx, my, ClientFeatures::toggleSuspended,
+                        List.of(Component.literal("Stop or resume new ingredient dispatches"),
+                                Component.literal("Machines already running can finish and return their outputs")));
+            }
         }
 
         // ---- CPU list (terminal crafting status only)
@@ -555,7 +561,7 @@ public final class TreeOverlay {
         if (model.hasJob && d != null) {
             long now = Util.getMillis();
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(d.elapsedNanos) + (now - model.lastUpdateMs);
-            t.append(" · running " + fmtDuration(elapsedMs));
+            t.append((Boolean.TRUE.equals(ClientFeatures.suspended) ? " · suspended " : " · running ") + fmtDuration(elapsedMs));
             if (model.anyProblem()) {
                 t.append(Component.literal("  ⚠ machine problem").withStyle(style -> style.withColor(ink(ERROR, PANEL) & 0xFFFFFF)));
             }

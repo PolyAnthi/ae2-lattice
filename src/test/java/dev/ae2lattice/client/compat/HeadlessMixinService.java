@@ -19,6 +19,20 @@ import org.spongepowered.asm.service.*;
 /** Runs the real Mixin transformer against released bytecode without starting Minecraft. */
 final class HeadlessMixinService extends MixinServiceAbstract implements IClassProvider, IClassBytecodeProvider {
     private final ClassLoader loader = getClass().getClassLoader();
+    private static org.spongepowered.asm.mixin.transformer.IMixinTransformer transformer;
+
+    static org.spongepowered.asm.mixin.transformer.IMixinTransformer transformer() throws Exception {
+        if (transformer == null) {
+            bootstrap();
+            // All configurations must be present before Mixin prepares its default phase.
+            org.spongepowered.asm.mixin.Mixins.addConfiguration("lattice-progress-test.mixins.json");
+            org.spongepowered.asm.mixin.Mixins.addConfiguration("lattice-cpu-test.mixins.json");
+            var constructor = Class.forName("org.spongepowered.asm.mixin.transformer.MixinTransformer").getDeclaredConstructor();
+            constructor.setAccessible(true);
+            transformer = (org.spongepowered.asm.mixin.transformer.IMixinTransformer) constructor.newInstance();
+        }
+        return transformer;
+    }
 
     static void bootstrap() throws Exception {
         // The production ModLauncher service expects a running game. Install this test-only host

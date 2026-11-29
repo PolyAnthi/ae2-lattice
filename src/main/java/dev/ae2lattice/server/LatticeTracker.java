@@ -42,6 +42,13 @@ public final class LatticeTracker {
         if (jt != null) jt.onPush(details, provider);
     }
 
+    public static boolean isSuspended(CraftingCPUCluster cpu) {
+        var track = TRACKS.get(cpu);
+        // Never create tracking merely to run an ordinary job, or inherit a previous job's pause.
+        return track != null && track.suspended
+                && track.job.get() == ((CraftingCpuLogicAccessor) (Object) cpu.craftingLogic).ae2lattice$getJob();
+    }
+
     public static void onReturn(CraftingCPUCluster cpu, AEKey what, long amount) {
         var jt = get(cpu);
         if (jt != null) jt.onReturn(what, amount);

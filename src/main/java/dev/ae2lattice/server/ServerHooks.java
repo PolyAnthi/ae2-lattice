@@ -48,6 +48,8 @@ public final class ServerHooks {
         long eventSeq;
         long lastEmptySentTick = Long.MIN_VALUE / 2;
         long lastRawRequest = Long.MIN_VALUE / 2;
+        long controlJob;
+        Boolean controlSuspended;
     }
 
     public static long tick() {
@@ -108,6 +110,15 @@ public final class ServerHooks {
                 var cpu = ((CraftingCPUMenuAccessor) (Object) menu).ae2lattice$getCpu();
                 var data = SnapshotBuilder.build(cpu, entry.getValue());
                 if (data != null) LatticeNetwork.sendTo(player, data);
+                if (data != null && data.hasJob && cpu != null) {
+                    var track = LatticeTracker.get(cpu);
+                    var sub = entry.getValue();
+                    if (track != null && (sub.controlJob != track.uid || sub.controlSuspended == null || sub.controlSuspended != track.suspended)) {
+                        dev.ae2lattice.net.CraftingControlNetwork.send(player, track.uid, track.suspended);
+                        sub.controlJob = track.uid;
+                        sub.controlSuspended = track.suspended;
+                    }
+                }
             } catch (Throwable t) {
                 Lattice.LOG.warn("Lattice: failed to build snapshot", t);
             }

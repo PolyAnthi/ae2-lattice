@@ -29,12 +29,7 @@ public class LdlibProgressMixinTest {
             assertNotEquals(Opcodes.DSTORE, instruction.getOpcode());
         }
 
-        HeadlessMixinService.bootstrap();
-        Mixins.addConfiguration("lattice-progress-test.mixins.json");
-        var constructor = Class.forName("org.spongepowered.asm.mixin.transformer.MixinTransformer")
-                .getDeclaredConstructor();
-        constructor.setAccessible(true);
-        var transformer = (IMixinTransformer) constructor.newInstance();
+        var transformer = HeadlessMixinService.transformer();
         var transformed = readClass(transformer.transformClass(MixinEnvironment.getDefaultEnvironment(), target, original));
         var draw = drawMethod(transformed);
         assertEquals("Every texture coordinate must use the machine fraction", 0, progressReads(draw));

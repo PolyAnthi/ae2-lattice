@@ -8,6 +8,7 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import dev.ae2lattice.mixin.ExecutingCraftingJobAccessor;
+import dev.ae2lattice.net.CraftingControlNetwork;
 import dev.ae2lattice.net.RawResourceData;
 import dev.ae2lattice.net.RawResourceNetwork;
 import net.minecraft.server.level.ServerPlayer;
@@ -93,5 +94,12 @@ public final class ServerFeatures {
         return new RawResourceCalculator.Recipe(pattern.getDefinition(), List.copyOf(inputs), List.copyOf(outputs), substitutions);
     }
 
+    public static void suspend(ServerPlayer player, CraftingControlNetwork.Request request) {
+        var view = ServerHooks.viewedJob(player, request.job());
+        if (view == null) return;
+        view.track().suspended = request.suspended();
+        view.cpu().markDirty();
+        CraftingControlNetwork.send(player, request.job(), request.suspended());
+    }
     private ServerFeatures() {}
 }

@@ -31,6 +31,7 @@ public final class JobTrack {
     final InFlightTracker inflight = new InFlightTracker();
     private int nextId;
     int structureVersion;
+    boolean suspended;
 
     private record SeqEvent(long seq, long tick, Event event) {}
 
@@ -92,6 +93,7 @@ public final class JobTrack {
     CompoundTag writeTag() {
         var data = new CompoundTag();
         data.putInt("version", 1);
+        data.putBoolean("suspended", suspended);
         var savedPatterns = new ListTag();
         for (var pt : patterns.values()) {
             var entry = new CompoundTag();
@@ -114,6 +116,7 @@ public final class JobTrack {
 
     void readTag(CompoundTag data, Level level) {
         if (data.getInt("version") != 1) return;
+        suspended = data.getBoolean("suspended");
         var ids = new HashMap<Integer, Integer>();
         var savedPatterns = data.getList("patterns", Tag.TAG_COMPOUND);
         for (int i = 0; i < savedPatterns.size(); i++) {

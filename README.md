@@ -58,10 +58,13 @@ connects, which machine is working on it, and what that machine is actually doin
   staged crafting than a whole batch. Known job patterns are preferred; other intermediates use a resolvable
   network pattern and the encoded ingredient. Unresolvable loops or calculation limits show an explanation
   instead of incomplete totals. The result can be scrolled, refreshed and copied.
+- **Suspend / Resume** stops or restarts new ingredient dispatches for the selected job. Machines already
+  running finish normally and the CPU continues accepting their outputs. Suspension persists with Lattice's
+  tracking data; new jobs start unsuspended.
 - The chooser, clipboard, distance, connection tooltips and EMI shortcuts need only a client update.
-  **Raw resources needs the optional server update too**. It uses a separate capability channel; older
-  clients/servers can still join independently, with protocol 9 unchanged. On older servers Raw explains
-  that the capability is unavailable.
+  **Raw resources and Suspend/Resume need the optional server update too**. They use separate capability
+  channels; older clients/servers can still join independently, with protocol 9 unchanged. On older servers
+  Raw explains that the capability is unavailable, and Suspend/Resume is hidden.
 - **Problems in red** only when a machine itself reports one - nothing is estimated.
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
   Shared-subnet destinations count toward a recipe's machine list only after their running recipe matches
@@ -75,11 +78,13 @@ connects, which machine is working on it, and what that machine is actually doin
 
 ![Machine panel](docs/machine-panel.png)
 
-## Read-only
+## Crafting controls and tracking
 
-Lattice observes what AE2 is doing and reads machine state: no items are created, moved or removed, and no
-machine is controlled. It saves its own recipe tracking metadata alongside the crafting CPU's saved data.
-The only action button is **Cancel**, which is AE2's own cancel.
+Lattice observes AE2 and reads machine state. Resource breakdowns never submit crafts or extract items.
+**Cancel** uses AE2's own cancellation; **Suspend/Resume** gates new dispatches without modifying AE2's
+tasks, item inventory, or return accounting. It saves its own recipe tracking and suspension metadata
+alongside the crafting CPU's saved data. Older Lattice builds ignore the suspension field and resume normal
+dispatching when loading that world.
 
 Recipe cards count outstanding outputs separately for each pattern. AE2 does not identify which recipe or
 machine returned an item, so identical outputs are credited to the earliest outstanding dispatch for that

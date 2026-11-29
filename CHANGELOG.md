@@ -13,7 +13,10 @@
   Check encoded network patterns recursively even for stored intermediates; use batch quantities and
   available surplus, account for returned tools, and disclose alternative routes. Report loops/limits
   without mislabelling intermediates as raw or presenting partial totals as complete.
-- Negotiate raw resources on a separate optional capability channel. Keep protocol 9,
+- Add optional Suspend/Resume controls that pause only new CPU dispatches, preserving machine output
+  insertion. Persist suspension separately in Lattice's version-1 tracking metadata, defaulting to false
+  for old/absent data. Older builds ignore the new metadata field.
+- Negotiate raw resources and crafting control on separate optional capability channels. Keep protocol 9,
   existing packet IDs and bytes unchanged; send extensions only to peers advertising them. Validate
   requests against the player's current crafting menu, selected CPU and job ID.
 - Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
