@@ -72,6 +72,7 @@ public final class ClientState {
     }
 
     public static void reset() {
+        ClientFeatures.reset();
         subscribed = false;
         receivedSinceSubscribe = false;
         MODEL.clear();

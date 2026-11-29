@@ -43,13 +43,25 @@ connects, which machine is working on it, and what that machine is actually doin
   dimension; distances are only calculated within the same dimension. Pattern providers are excluded
   from machine lists and counts, including entries received from older servers. The client keeps the
   original snapshot for explaining missing destinations; it cannot restore machine data absent from it.
-- **Ingredient shortcuts**: hover a recipe card or connection and press `R` for EMI
+- **Ingredient shortcuts**: hover a recipe card, raw-resource row, or connection and press `R` for EMI
   recipes or `U` for uses. Hovering a connection shows its exact per-craft amount and remaining dispatch
   requirement at normal UI size, independent of graph zoom. EMI remains optional.
 - **Copy a pattern**: right-click a recipe card and choose **Copy pattern**, or press `Ctrl+C` while
   hovering it. The clipboard includes exact item/fluid inputs, outputs, quantities and byproducts per craft,
-  with Minecraft colour/style codes removed.
+  with Minecraft colour/style codes removed. Copied raw-resource totals also use plain text.
+- **Raw resources**: **Raw** in the header expands the full requested job amount from scratch; a recipe's
+  right-click menu expands one run of that exact pattern. Stored intermediates are still looked up in the
+  network's encoded patterns. A resource is raw only when there is no pattern that can produce more of it
+  than it consumes. Calculations use encoded batch sizes, reuse available byproducts, account for explicitly
+  returned tools and show surplus separately. They describe one encoded route, not a minimum-cost optimiser:
+  alternate patterns/substitutable inputs can change totals, and returned containers may allow cheaper
+  staged crafting than a whole batch. Known job patterns are preferred; other intermediates use a resolvable
+  network pattern and the encoded ingredient. Unresolvable loops or calculation limits show an explanation
+  instead of incomplete totals. The result can be scrolled, refreshed and copied.
 - The chooser, clipboard, distance, connection tooltips and EMI shortcuts need only a client update.
+  **Raw resources needs the optional server update too**. It uses a separate capability channel; older
+  clients/servers can still join independently, with protocol 9 unchanged. On older servers Raw explains
+  that the capability is unavailable.
 - **Problems in red** only when a machine itself reports one - nothing is estimated.
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
   Shared-subnet destinations count toward a recipe's machine list only after their running recipe matches

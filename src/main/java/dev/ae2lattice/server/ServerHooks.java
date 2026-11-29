@@ -47,10 +47,22 @@ public final class ServerHooks {
         int structureVersion = -1;
         long eventSeq;
         long lastEmptySentTick = Long.MIN_VALUE / 2;
+        long lastRawRequest = Long.MIN_VALUE / 2;
     }
 
     public static long tick() {
         return tick;
+    }
+
+    record ViewedJob(CraftingCPUCluster cpu, JobTrack track, Subscription subscription) {}
+
+    static ViewedJob viewedJob(ServerPlayer player, long job) {
+        var sub = SUBS.get(player.getUUID());
+        if (sub == null || !(player.containerMenu instanceof CraftingCPUMenu menu) || !menu.stillValid(player)) return null;
+        var cpu = ((CraftingCPUMenuAccessor) (Object) menu).ae2lattice$getCpu();
+        if (cpu == null || sub.cpu.get() != cpu || sub.jobUid != job) return null;
+        var track = LatticeTracker.get(cpu);
+        return track != null && track.uid == job ? new ViewedJob(cpu, track, sub) : null;
     }
 
     public static void setSubscribed(ServerPlayer player, boolean on) {

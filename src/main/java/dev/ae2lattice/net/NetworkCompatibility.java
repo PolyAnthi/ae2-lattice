@@ -11,6 +11,7 @@ final class NetworkCompatibility {
     static final String UNKNOWN_COUNTS_VERSION = "1";
     static final Predicate<String> ACCEPT_BASE = NetworkRegistry.acceptMissingOr(BASE_VERSION);
     static final Predicate<String> ACCEPT_UNKNOWN_COUNTS = NetworkRegistry.acceptMissingOr(UNKNOWN_COUNTS_VERSION);
+    static final Predicate<String> ACCEPT_RAW_RESOURCES = NetworkRegistry.acceptMissingOr("1");
 
     private NetworkCompatibility() {}
 }

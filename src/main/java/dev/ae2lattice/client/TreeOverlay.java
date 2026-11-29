@@ -80,13 +80,14 @@ public final class TreeOverlay {
 
     // layout rects, recomputed each frame
     private static int px0, py0, px1, py1, gx0, gy0, gx1, gy1, sideX1;
+    private static int headerLeft, headerRow;
     private static final List<Hit> hits = new ArrayList<>();
     private static final List<Hit> popupHits = new ArrayList<>();
     private static final List<ChipHit> chipHits = new ArrayList<>();
     private record ChipHit(int pattern, MachineInfo machine, double x0, double y0, double x1, double y1, double moreX) {
         boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     }
-    private enum Popup { NONE, MACHINES, RECIPE }
+    private enum Popup { NONE, MACHINES, RECIPE, RAW }
     private static Popup popup = Popup.NONE;
     private static int popupPattern, popupX, popupY, popupScroll, popupMaxScroll;
     private static long popupJob;
@@ -162,6 +163,7 @@ public final class TreeOverlay {
     public static void onClosing(ScreenEvent.Closing e) {
         if (e.getScreen() instanceof CraftingCPUScreen<?> && e.getScreen() == bound.get()) {
             popup = Popup.NONE;
+            ClientFeatures.reset();
             ClientState.setSubscribed(false);
             interaction.cancel();
         }
@@ -353,6 +355,7 @@ public final class TreeOverlay {
         if (!d.hasJob && d.finished != null && treeMode) maybeCelebrate(d.finished);
         if (newJob) {
             popup = Popup.NONE;
+            ClientFeatures.jobChanged();
             needFit = true;
             flyers.clear();
             interaction.cancel();
@@ -434,6 +437,8 @@ public final class TreeOverlay {
         Component title = title(model);
         g.drawString(font, net.minecraft.locale.Language.getInstance().getVisualOrder(
                 font.substrByWidth(title, px1 - mainX0 - 16)), mainX0 + 8, py0 + 6, ink(TEXT, PANEL), false);
+        headerLeft = mainX0 + 8;
+        headerRow = 0;
         int bx = px1 - 8;
         bx = headerButton(g, font, bx, "Grid", mx, my, () -> setTreeMode(false),
                 List.of(Component.literal("Back to AE2's grid view")));
@@ -446,9 +451,11 @@ public final class TreeOverlay {
                         Component.literal("Saved on this client").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
         if (screen instanceof CraftingCPUScreen<?> cs && model.hasJob) {
             CraftingCPUMenu menu = (CraftingCPUMenu) cs.getMenu();
-            headerButton(g, font, bx - 6, "Cancel", mx, my, menu::cancelCrafting,
+            bx = headerButton(g, font, bx - 6, "Cancel", mx, my, menu::cancelCrafting,
                     List.of(Component.literal("Cancel this crafting job (same as AE2's Cancel)")
                             .withStyle(style -> style.withColor(tip(ERROR) & 0xFFFFFF))));
+            bx = headerButton(g, font, bx, "Raw", mx, my, () -> openRaw(-1),
+                    List.of(Component.literal("Raw resources for the full requested amount, ignoring stored intermediates")));
         }
 
         // ---- CPU list (terminal crafting status only)
@@ -457,7 +464,7 @@ public final class TreeOverlay {
 
         // ---- graph viewport
         gx0 = sideX1;
-        gy0 = py0 + 37;
+        gy0 = py0 + 37 + headerRow * 18;
         gx1 = px1 - 6;
         gy1 = py1 - 18;
         bevel(g, gx0 - 1, gy0 - 1, gx1 + 1, gy1 + 1, theme.fill(CANVAS), theme.border(), theme.bevel());
@@ -1005,7 +1012,7 @@ public final class TreeOverlay {
         } else if (n.isLeaf() && inMachines > 0) {
             out.add(Component.literal("CPU item total; no recorded recipe").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
         } else if (n.isLeaf() && n != model.root) {
-            out.add(Component.literal("Raw material, pulled from ME storage").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
+            out.add(Component.literal("Supplied from ME storage; may have an encoded pattern").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
         }
         out.add(Component.literal("R: recipes · U: uses" + (n.isLeaf() ? "" : " · Ctrl+C: copy pattern · Right-click: actions"))
                 .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
@@ -1293,6 +1300,7 @@ public final class TreeOverlay {
             hits.add(new Hit(x, y, x + 67, y + 22, () -> {
                 if (serial == sm.getSelectedCpuSerial()) return; // already showing this CPU
                 popup = Popup.NONE;
+                ClientFeatures.reset();
                 sm.selectCpu(serial);
                 ClientState.MODEL.clear();
                 ClientState.resubscribe();
@@ -1343,6 +1351,12 @@ public final class TreeOverlay {
         interaction.cancel();
     }
 
+    private static void openRaw(int pattern) {
+        if (!ClientState.MODEL.hasJob) return;
+        openPopup(Popup.RAW, pattern, mouseX, mouseY);
+        ClientFeatures.requestRaw(pattern);
+    }
+
     private static void copyPattern(int pattern) {
         var info = ClientState.MODEL.patterns.get(pattern);
         if (info == null) return;
@@ -1370,19 +1384,21 @@ public final class TreeOverlay {
         hoveredKey = null;
         var step = model.states.get(popupPattern);
         int width = Math.min(popup == Popup.RECIPE ? 220 : 440, sw - 20);
-        int height = popup == Popup.RECIPE ? 53 : Math.min(sh - 24, 46 + (step == null ? 1 : step.machines().size()) * 36);
-        int x = Math.max(10, Math.min(sw - width - 10, popupX));
-        int y = Math.max(10, Math.min(sh - height - 10, popupY));
+        int height = popup == Popup.RECIPE ? 74 : popup == Popup.MACHINES
+                ? Math.min(sh - 24, 46 + (step == null ? 1 : step.machines().size()) * 36) : Math.min(390, sh - 24);
+        int x = popup == Popup.RAW ? (sw - width) / 2 : Math.max(10, Math.min(sw - width - 10, popupX));
+        int y = popup == Popup.RAW ? (sh - height) / 2 : Math.max(10, Math.min(sh - height - 10, popupY));
         popupLeft = x; popupTop = y; popupRight = x + width; popupBottom = y + height;
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 100);
         bevel(g, x, y, x + width, y + height, theme.fill(TOOLTIP), tip(ACCENT), theme.border());
-        String title = popup == Popup.MACHINES ? "Associated machines" : "Recipe actions";
+        String title = popup == Popup.MACHINES ? "Associated machines" : popup == Popup.RAW ? "Raw resources" : "Recipe actions";
         g.drawString(font, title, x + 7, y + 7, tip(TEXT), false);
         popupButton(g, font, x + width - 24, y + 3, 19, "x", mx, my, () -> popup = Popup.NONE);
         if (popup == Popup.RECIPE) {
             popupButton(g, font, x + 7, y + 27, width - 14, "Copy pattern", mx, my, () -> copyPattern(popupPattern));
+            popupButton(g, font, x + 7, y + 48, width - 14, "Raw resources · per craft", mx, my, () -> openRaw(popupPattern));
         } else if (popup == Popup.MACHINES) {
             int top = y + 25, bottom = y + height - 17;
             var machines = step == null ? List.<MachineInfo>of() : step.machines();
@@ -1417,8 +1433,72 @@ public final class TreeOverlay {
             g.disableScissor();
             g.drawString(font, "Click to highlight · Shift-click keeps open", x + 7, y + height - 12, tip(MUTED), false);
             if (hovered != null) drawMachinePanel(g, font, hovered, mx, my, sw, sh);
+        } else {
+            ClientFeatures.checkTimeout();
+            var data = ClientFeatures.raw;
+            int top = y + 26, bottom = y + height - 29;
+            int cy = top - popupScroll;
+            g.enableScissor(x + 2, top, x + width - 2, bottom);
+            if (data == null) cy = popupText(g, font, "Checking the network's encoded patterns…", x + 8, cy, width - 16);
+            else if (!data.error().isEmpty()) cy = popupText(g, font, data.error(), x + 8, cy, width - 16);
+            else {
+                if (data.target() != null) cy = popupText(g, font, data.target().what().formatAmount(data.target().amount(), AmountFormat.FULL)
+                        + " " + data.target().what().getDisplayName().getString(), x + 8, cy, width - 16);
+                cy = popupText(g, font, "From scratch · encoded batches, ignoring stored intermediates.", x + 8, cy, width - 16);
+                cy = popupText(g, font, "Raw = no producing encoded pattern in this network.", x + 8, cy, width - 16);
+                if (data.choices()) cy = popupText(g, font, "Alternative patterns or ingredients exist. Totals follow one encoded route and may differ for another route.", x + 8, cy, width - 16);
+                cy = popupStacks(g, font, "Raw inputs", data.raw(), x + 8, cy + 3, width - 16, mx, my, top, bottom);
+                if (!data.surplus().isEmpty()) cy = popupStacks(g, font, "Surplus / returned tools", data.surplus(), x + 8, cy + 6, width - 16, mx, my, top, bottom);
+            }
+            popupMaxScroll = Math.max(0, cy + popupScroll - top - (bottom - top));
+            popupScroll = Math.min(popupScroll, popupMaxScroll);
+            g.disableScissor();
+            popupButton(g, font, x + 7, y + height - 22, 82, "Copy totals", mx, my, TreeOverlay::copyRaw);
+            popupButton(g, font, x + 94, y + height - 22, 58, "Refresh", mx, my, () -> { popupScroll = 0; ClientFeatures.requestRaw(popupPattern); });
+            if (popupMaxScroll > 0) g.drawString(font, "Scroll for more", x + width - 91, y + height - 17, tip(MUTED), false);
         }
         pose.popPose();
+    }
+
+    private static int popupText(GuiGraphics g, Font font, String text, int x, int y, int width) {
+        for (var line : font.split(Component.literal(text), width)) { g.drawString(font, line, x, y, tip(TEXT), false); y += 10; }
+        return y + 5;
+    }
+
+    private static int popupStacks(GuiGraphics g, Font font, String heading, List<GenericStack> stacks,
+            int x, int y, int width, int mx, int my, int top, int bottom) {
+        g.drawString(font, heading, x, y, tip(ACCENT), false);
+        y += 14;
+        if (stacks.isEmpty()) return popupText(g, font, "None", x, y, width);
+        var sorted = new ArrayList<>(stacks);
+        sorted.sort(java.util.Comparator.comparing(stack -> stack.what().getDisplayName().getString()));
+        for (var stack : sorted) {
+            int start = y;
+            AEKeyRendering.drawInGui(Minecraft.getInstance(), g, x, y, stack.what());
+            y = Math.max(start + 21, popupText(g, font, stack.what().formatAmount(stack.amount(), AmountFormat.FULL)
+                    + " " + stack.what().getDisplayName().getString(), x + 21, y + 3, width - 21));
+            if (mx >= x && mx < x + width && my >= Math.max(top, start) && my < Math.min(bottom, y)) hoveredKey = stack.what();
+        }
+        return y;
+    }
+
+    private static void copyRaw() {
+        var data = ClientFeatures.raw;
+        if (data == null || !data.error().isEmpty()) return;
+        var text = new StringBuilder("Lattice raw resources (from scratch; stored stock ignored)\n");
+        if (data.target() != null) text.append("For ").append(data.target().what().formatAmount(data.target().amount(), AmountFormat.FULL))
+                .append(' ').append(data.target().what().getDisplayName().getString()).append('\n');
+        text.append("Raw means no producing encoded network pattern.\n");
+        if (data.choices()) text.append("Alternative patterns/ingredients exist; totals follow one encoded route.\n");
+        for (int i = 0; i < 2; i++) {
+            var group = i == 0 ? data.raw() : data.surplus();
+            text.append(i == 0 ? "Raw inputs:\n" : "Surplus / returned tools:\n");
+            for (var stack : group) text.append("  ").append(stack.what().formatAmount(stack.amount(), AmountFormat.FULL))
+                    .append(' ').append(stack.what().getDisplayName().getString()).append('\n');
+        }
+        Minecraft.getInstance().keyboardHandler.setClipboard(TreeActions.plainText(text.toString()));
+        notice = "Raw resource totals copied";
+        noticeUntil = Util.getMillis() + 2200;
     }
 
     // ============================================================================================
@@ -1581,7 +1661,8 @@ public final class TreeOverlay {
     private static int headerButton(GuiGraphics g, Font font, int right, String label, int mx, int my,
             Runnable click, List<Component> tooltip) {
         int w = font.width(label) + 12;
-        int x0 = right - w, y0 = py0 + 18, x1 = right, y1 = py0 + 33;
+        if (right - w < headerLeft) { right = px1 - 8; headerRow++; }
+        int x0 = right - w, y0 = py0 + 18 + headerRow * 18, x1 = right, y1 = y0 + 15;
         boolean hov = mx >= x0 && mx < x1 && my >= y0 && my < y1;
         Surface surface = hov ? BUTTON_HOVER : BUTTON;
         bevel(g, x0, y0, x1, y1, theme.fill(surface), theme.bevel(), theme.border());

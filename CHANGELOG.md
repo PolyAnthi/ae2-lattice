@@ -1,14 +1,21 @@
 ## 1.0.1
 
-- Strip embedded Minecraft colour/style codes from copied patterns.
+- Strip embedded Minecraft colour/style codes from copied patterns and raw-resource totals.
 - Flush and clear the previous UI layer's depth before drawing popups and machine panels, so graph
   item icons cannot show through their backgrounds, including nested machine hovers.
 - Exclude AE2/ExtendedAE pattern providers from machine destinations, cached associations and counts.
   Keep real Molecular Assemblers and GregTech controllers. Filter legacy server entries on the client
   as well; the server correction also benefits older clients without changing protocol 9.
 - Add a machine chooser on `+N` / right-click, plus distance and dimension in machine hovers.
-- Add EMI `R`/`U` shortcuts on hovered recipe cards and connections, exact connection
+- Add EMI `R`/`U` shortcuts on hovered recipe cards, connections and raw-resource rows, exact connection
   quantity tooltips at normal UI size, and pattern-to-clipboard via right-click or `Ctrl+C`.
+- Add an optional raw-resource calculation for the full requested craft or one selected pattern run.
+  Check encoded network patterns recursively even for stored intermediates; use batch quantities and
+  available surplus, account for returned tools, and disclose alternative routes. Report loops/limits
+  without mislabelling intermediates as raw or presenting partial totals as complete.
+- Negotiate raw resources on a separate optional capability channel. Keep protocol 9,
+  existing packet IDs and bytes unchanged; send extensions only to peers advertising them. Validate
+  requests against the player's current crafting menu, selected CPU and job ID.
 - Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
   chained tunnels, and storage-bus subnet routes. Match tunnel type, frequency, direction, and active network;
   deduplicate destinations and retain recipe-specific machine attribution. Also handle ordinary item/fluid
