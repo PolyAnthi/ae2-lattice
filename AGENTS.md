@@ -11,3 +11,10 @@
 - Add regression coverage for old-client/new-server and new-client/old-server behaviour when changing networking.
 - Read older saved tracking data and tolerate absent tracking data. Keep Lattice metadata separate from AE2's
   crafting state so an older Lattice build can still load the world.
+
+# Release versioning
+
+- Give every future fix release a new patch mod version: after 1.0.1, use 1.0.2, then 1.0.3, and so on.
+  Update `mod_version` and the changelog before building the delivered JAR; a filename suffix alone is
+  not a version update. Development rebuilds of the same undelivered fix may retain its version.
+- Mod version bumps must preserve the compatibility requirements above, including base protocol 9.
