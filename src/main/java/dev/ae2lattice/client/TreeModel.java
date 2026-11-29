@@ -439,6 +439,42 @@ public final class TreeModel {
         return s == null ? 0 : e.perRun * s.remainingRuns();
     }
 
+    /** Missing encoded inputs for ONE dispatch, compared with this CPU's ready inventory.
+     * null means the snapshot lacks the input/count information; in-flight stock is not ready stock. */
+    @Nullable
+    public List<GenericStack> missingInputs(Node n) {
+        var pattern = patterns.get(n.patternId);
+        var step = state(n);
+        if (pattern == null || step == null || step.remainingRuns() <= 0) return null;
+        var required = new LinkedHashMap<AEKey, Long>();
+        try {
+            for (var input : pattern.inputs()) {
+                if (input.amount() <= 0) return null;
+                required.merge(input.what(), input.amount(), Math::addExact);
+            }
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+        var missing = new ArrayList<GenericStack>();
+        for (var input : required.entrySet()) {
+            var stock = keys.get(input.getKey());
+            if (stock == null) return null;
+            long shortfall = input.getValue() - Math.max(0, stock.stored());
+            if (shortfall > 0) missing.add(new GenericStack(input.getKey(), shortfall));
+        }
+        return missing;
+    }
+
+    /** The display can omit provider entries, but retain the raw snapshot to explain an empty chip. */
+    public boolean onlyProvidersReported(Node n) {
+        var shown = state(n);
+        if (last == null || shown == null || !shown.machines().isEmpty()) return false;
+        for (var received : last.states) {
+            if (received.id() == n.patternId) return !received.machines().isEmpty();
+        }
+        return false;
+    }
+
     /** An edge is "live" while the consuming step still has work scheduled or out in machines. */
     public boolean edgeLive(Edge e) {
         var s = state(e.to);

@@ -1,5 +1,9 @@
 ## 1.0.1
 
+- Add a client-only waiting label below to-do cards without a reported machine. Count distinct encoded
+  ingredients short of one craft using the CPU's ready stock; hovering lists exact shortfalls and
+  distinguishes missing machine data from provider entries hidden by the client. Keep reported busy
+  machines and their current-recipe previews even when this step's ingredients are not ready.
 - Strip embedded Minecraft colour/style codes from copied patterns and raw-resource totals.
 - Flush and clear the previous UI layer's depth before drawing popups and machine panels, so graph
   item icons cannot show through their backgrounds, including nested machine hovers.

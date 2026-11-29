@@ -813,8 +813,61 @@ public final class TreeOverlay {
                 tooltip = null;
                 hoverPanel = new PanelRequest(m, s, forThisStep);
             }
+        } else if (s != null && s.remainingRuns() > 0 && s.inMachines() == 0) {
+            // Ingredient readiness and destination discovery are separate. Never invent a machine
+            // from an adjacent provider, or hide a reported busy machine because its inputs are missing.
+            var missing = model.missingInputs(n);
+            String label = missing != null && !missing.isEmpty() ? waitingLabel(missing.size()) : "Machine not reported";
+            int cx0 = x + 6, cy0 = y + H + 1, cx1 = x + W - 6, cy1 = cy0 + TreeModel.CHIP_H;
+            boolean over = mouseInGraph && wmx >= cx0 && wmx < cx1 && wmy >= cy0 && wmy < cy1;
+            Surface chipSurface = over ? CHIP_HOVER : CHIP;
+            g.fill(cx0, cy0, cx1, cy1, theme.fill(chipSurface));
+            pose.pushPose();
+            pose.translate(cx0 + 3, cy0 + 3, 0);
+            pose.scale(0.6f, 0.6f, 1);
+            g.drawString(font, label, 0, 0, ink(missing != null && !missing.isEmpty() ? WARNING : MUTED, chipSurface), false);
+            pose.popPose();
+            if (over) {
+                hoveredNode = n;
+                hoveredKey = n.key;
+                hoverPanel = null;
+                tooltip = null;
+                hoverPattern = waitingTooltip(model, n, missing);
+            }
         }
         return tooltip;
+    }
+
+    private static String waitingLabel(int count) {
+        return "Waiting on " + count + (count == 1 ? " ingredient" : " ingredients");
+    }
+
+    private static List<Either<FormattedText, TooltipComponent>> waitingTooltip(
+            TreeModel model, Node node, @Nullable List<GenericStack> missing) {
+        var out = new ArrayList<Either<FormattedText, TooltipComponent>>();
+        appendInputWait(out, missing);
+        out.add(Either.left(Component.literal(model.onlyProvidersReported(node)
+                ? "Only pattern providers were reported; they are hidden from the machine list."
+                : "The server has not reported a machine for this step.")
+                .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+        return out;
+    }
+
+    private static void appendInputWait(List<Either<FormattedText, TooltipComponent>> out,
+            @Nullable List<GenericStack> missing) {
+        if (missing == null) {
+            out.add(Either.left(Component.literal("Ingredient readiness is unavailable.")
+                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+        } else if (missing.isEmpty()) {
+            out.add(Either.left(Component.literal("Inputs for the next encoded craft are ready in the CPU.")
+                    .withStyle(style -> style.withColor(tip(SUCCESS) & 0xFFFFFF))));
+        } else {
+            appendPatternStacks(out, waitingLabel(missing.size()) + " · missing for the next craft", missing);
+            out.add(Either.left(Component.literal("Counts ingredient types; amounts above are still needed in this CPU.")
+                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+            out.add(Either.left(Component.literal("Based on encoded inputs. Items being crafted or held elsewhere are not ready here.")
+                    .withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
+        }
     }
 
     private record PanelRequest(MachineInfo machine, SnapshotData.PatternState step, boolean forThisStep) {}
@@ -1038,6 +1091,14 @@ public final class TreeOverlay {
         var out = new ArrayList<Either<FormattedText, TooltipComponent>>();
         // Keep progress above the pattern and the click-to-focus hint below it.
         for (int i = 0; i < status.size() - 1; i++) out.add(Either.left(status.get(i)));
+        var step = model.state(node);
+        if (step != null && step.remainingRuns() > 0 && step.inMachines() == 0) {
+            var missing = model.missingInputs(node);
+            if (missing != null && !missing.isEmpty()) {
+                out.add(Either.left(Component.literal(waitingLabel(missing.size()) + " for the next craft")
+                        .withStyle(style -> style.withColor(tip(WARNING) & 0xFFFFFF))));
+            }
+        }
         appendPatternStacks(out, "Pattern inputs · per craft", pattern.inputs());
         appendPatternStacks(out, "Pattern outputs · per craft", pattern.outputs());
         out.add(Either.left(status.get(status.size() - 1)));

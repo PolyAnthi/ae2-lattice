@@ -23,8 +23,10 @@ public class TreeModelCountsTest {
     @Test
     public void toDoCardRetainsBusyMachineAndItsActualRecipeWithoutClaimingItsProgress() {
         var key = new TestKey();
+        var input = new TestKey();
         var data = snapshot(key, 5, 0, 0, 0);
-        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 2)), List.of()));
+        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 2)), List.of(new GenericStack(input, 3))));
+        data.keys.add(new KeyState(input, 0, 0, 15));
         var recipeId = new ResourceLocation("gtceu", "another_recipe");
         var machine = new SnapshotData.MachineInfo(BlockPos.ZERO, new ResourceLocation("minecraft", "overworld"),
                 null, Component.literal("Advanced Mixer"), SnapshotData.MachineState.WORKING, 50, 100, null,
@@ -36,6 +38,7 @@ public class TreeModelCountsTest {
         var node = model.byPattern.get(1);
         assertEquals(TreeModel.Status.SCHEDULED, model.status(node));
         assertEquals(10, model.pendingOutput(node));
+        assertEquals(List.of(new GenericStack(input, 3)), model.missingInputs(node));
         assertSame(machine, model.state(node).machines().get(0));
         assertEquals(recipeId, model.state(node).machines().get(0).recipeId());
         assertFalse(machine.workingOnThisStep(0));
