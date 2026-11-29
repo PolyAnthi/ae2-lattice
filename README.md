@@ -18,6 +18,10 @@ connects, which machine is working on it, and what that machine is actually doin
   contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
   their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **CPU storage warnings**: AE2's `Can't Store Contents!` state takes priority over the last-job summary
+  and completion animation. A job can have ended while the CPU still cannot return its remaining items or
+  fluids to ME storage. Open **Grid** to inspect those contents. This uses AE2's existing client sync and
+  works with older Lattice servers; it does not change crafting or storage behavior.
 - **Used byproducts** appear as extra output rows on the same recipe card when another step uses them
   (or the job requests that output). Each ingredient has its own connection, including chlorine and hydrogen
   from the same recipe. Secondary rows show encoded amounts per craft; the machine and primary-output

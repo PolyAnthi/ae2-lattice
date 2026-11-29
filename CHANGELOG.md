@@ -1,5 +1,8 @@
 ## 1.0.1
 
+- Show AE2's synchronized `Can't Store Contents!` warning before any last-job summary or completion
+  animation, instead of claiming the CPU is free while it still holds contents ME storage cannot accept.
+  Client-only correction; no server or protocol change needed.
 - Keep confirmed machine destinations visible when they run another recipe, with busy/queued status.
   Reuse destination evidence for the same pattern from other active CPUs on the same grid, limited to
   known routes and matching dimension/position. Keep each job's counts and current-work attribution separate.

@@ -196,11 +196,17 @@ public final class TreeOverlay {
     private static SnapshotData.Finished celebrating;
     private static final List<float[]> confetti = new ArrayList<>(); // x, y, vx, vy, color, spin
 
+    /** AE2 already synchronizes this CPU state, independently of the Lattice server version. */
+    private static boolean cantStoreContents(@Nullable Screen screen) {
+        return screen instanceof CraftingCPUScreen<?> cpuScreen && cpuScreen.getMenu().isCantStoreItems();
+    }
+
     private static void maybeCelebrate(SnapshotData.Finished f) {
         if (f.id() == celebratedId) return;
         celebratedId = f.id();
         // only if it just happened (not when opening the screen on a job that finished minutes ago)
-        if (!f.success() || f.ageTicks() > 60 || !LatticeConfig.CELEBRATE.get()) return;
+        if (!f.success() || f.ageTicks() > 60 || !LatticeConfig.CELEBRATE.get()
+                || cantStoreContents(Minecraft.getInstance().screen)) return;
         celebrating = f;
         celebrateStart = Util.getMillis();
         confetti.clear();
@@ -402,6 +408,13 @@ public final class TreeOverlay {
         var mc = Minecraft.getInstance();
         var font = mc.font;
         var model = ClientState.MODEL;
+        boolean cantStore = cantStoreContents(screen);
+        if (cantStore) {
+            // A finished job does not make the CPU available while its remaining contents cannot be stored.
+            celebrating = null;
+            confetti.clear();
+            popup = Popup.NONE;
+        }
         long now = Util.getMillis();
         hits.clear();
         chipHits.clear();
@@ -434,7 +447,8 @@ public final class TreeOverlay {
         bevel(g, mainX0, py0, px1, py1, theme.fill(PANEL), theme.bevel(), theme.border());
 
         // ---- header (main window)
-        Component title = title(model);
+        Component title = cantStore ? Component.literal("Crafting Status · Can't Store Contents!")
+                .withStyle(style -> style.withColor(ink(ERROR, PANEL) & 0xFFFFFF)) : title(model);
         g.drawString(font, net.minecraft.locale.Language.getInstance().getVisualOrder(
                 font.substrByWidth(title, px1 - mainX0 - 16)), mainX0 + 8, py0 + 6, ink(TEXT, PANEL), false);
         headerLeft = mainX0 + 8;
@@ -449,7 +463,7 @@ public final class TreeOverlay {
                 List.of(Component.literal("Theme: " + LatticeConfig.THEME.get().label()),
                         Component.literal("Click or press T to cycle Classic / Dracula / Nord"),
                         Component.literal("Saved on this client").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF))));
-        if (screen instanceof CraftingCPUScreen<?> cs && model.hasJob) {
+        if (screen instanceof CraftingCPUScreen<?> cs && model.hasJob && !cantStore) {
             CraftingCPUMenu menu = (CraftingCPUMenu) cs.getMenu();
             bx = headerButton(g, font, bx - 6, "Cancel", mx, my, menu::cancelCrafting,
                     List.of(Component.literal("Cancel this crafting job (same as AE2's Cancel)")
@@ -482,7 +496,21 @@ public final class TreeOverlay {
         hoverPanel = null;
         hoverPattern = null;
         g.enableScissor(gx0, gy0, gx1, gy1);
-        if (!ClientState.serverHasLattice()) {
+        if (cantStore) {
+            // This must override a stale job snapshot, the success animation, and the last-job summary.
+            var message = Component.literal("Can't Store Contents!")
+                    .withStyle(style -> style.withColor(ink(ERROR, CANVAS) & 0xFFFFFF))
+                    .append(Component.literal("\n\nME storage is not accepting the CPU's remaining items or fluids.")
+                            .withStyle(style -> style.withColor(ink(MUTED, CANVAS) & 0xFFFFFF)))
+                    .append(Component.literal("\n\nOpen Grid to inspect them; check storage capacity and filters.")
+                            .withStyle(style -> style.withColor(ink(TEXT, CANVAS) & 0xFFFFFF)));
+            var lines = font.split(message, Math.max(20, gx1 - gx0 - 24));
+            int lineY = Math.max(gy0 + 6, (gy0 + gy1 - lines.size() * (font.lineHeight + 2)) / 2);
+            for (var line : lines) {
+                g.drawString(font, line, (gx0 + gx1 - font.width(line)) / 2, lineY, ink(TEXT, CANVAS), false);
+                lineY += font.lineHeight + 2;
+            }
+        } else if (!ClientState.serverHasLattice()) {
             centered(g, font, "Lattice isn't installed on this server.", ink(ERROR, CANVAS));
             centered2(g, font, "The tree needs the mod on both server and client.");
         } else if (!model.hasJob && celebrating != null && now - celebrateStart < CELEBRATE_MS) {
