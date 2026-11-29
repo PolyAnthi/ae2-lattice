@@ -71,6 +71,22 @@ public class TreeCameraTest {
     }
 
     @Test
+    public void fitFramesOnlyTheFocusedBranchAndCanRestoreTheWholeTree() {
+        var model = longChain();
+        var camera = new TreeCamera();
+        camera.fit(model, 830, 440);
+        float fullZoom = camera.zoom;
+        model.focus(model.byPattern.get(61));
+        assertTrue(camera.fit(model, 830, 440));
+        assertTrue(camera.zoom > fullZoom);
+        assertEveryCardVisible(model, camera, 830, 440);
+        model.focus(null);
+        camera.fit(model, 830, 440);
+        assertEquals(fullZoom, camera.zoom, 0.00001);
+        assertEveryCardVisible(model, camera, 830, 440);
+    }
+
+    @Test
     public void unavailableViewportOrGraphDoesNotCorruptCamera() {
         var camera = new TreeCamera();
         assertFalse(camera.fit(longChain(), 0, 440));
@@ -91,6 +107,7 @@ public class TreeCameraTest {
 
     private static void assertEveryCardVisible(TreeModel model, TreeCamera camera, float width, float height) {
         for (var node : model.nodes) {
+            if (!model.visible(node)) continue;
             assertTrue((node.x - 2 - camera.x) * camera.zoom >= -0.001);
             assertTrue((node.y - 2 - camera.y) * camera.zoom >= -0.001);
             assertTrue((node.x + TreeModel.NODE_W + 2 - camera.x) * camera.zoom <= width + 0.001);

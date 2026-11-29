@@ -79,6 +79,9 @@ public final class TreeModel {
     @Nullable
     public Node root;
     public float minX, minY, maxX, maxY;
+    @Nullable
+    private Node focusedNode;
+    private final Set<Node> focusedBranch = Collections.newSetFromMap(new IdentityHashMap<>());
 
     void clear() {
         hasJob = false;
@@ -91,6 +94,8 @@ public final class TreeModel {
         byPattern.clear();
         edges.clear();
         root = null;
+        focusedNode = null;
+        focusedBranch.clear();
     }
 
     /** @return true if this is a new job (camera should re-fit) */
@@ -194,6 +199,56 @@ public final class TreeModel {
             }
         }
         layout();
+        // Snapshots replace node objects, but pattern IDs (and raw-material keys) identify the same step.
+        if (focusedNode != null) {
+            focusedNode = focusedNode.isLeaf() ? leaves.get(focusedNode.key) : byPattern.get(focusedNode.patternId);
+        }
+        rebuildFocus();
+    }
+
+    @Nullable
+    public Node focusedNode() {
+        return focusedNode;
+    }
+
+    /** Select a step and its complete upstream branch; null restores the full graph. */
+    boolean focus(@Nullable Node node) {
+        if (node == focusedNode || (node != null && !nodes.contains(node))) return false;
+        focusedNode = node;
+        rebuildFocus();
+        return true;
+    }
+
+    private void rebuildFocus() {
+        focusedBranch.clear();
+        if (focusedNode == null) return;
+        var pending = new ArrayDeque<Node>();
+        focusedBranch.add(focusedNode);
+        pending.add(focusedNode);
+        while (!pending.isEmpty()) {
+            for (var edge : pending.remove().in) {
+                if (focusedBranch.add(edge.from)) pending.add(edge.from);
+            }
+        }
+    }
+
+    boolean visible(Node node) {
+        return focusedNode == null || focusedBranch.contains(node);
+    }
+
+    boolean visible(Edge edge) {
+        return visible(edge.from) && visible(edge.to);
+    }
+
+    /** Hit testing uses exactly the cards that are drawn, excluding their separate machine chips. */
+    @Nullable
+    Node nodeAt(double x, double y) {
+        for (var node : nodes) {
+            if (!visible(node)) continue;
+            int nx = Math.round(node.x), ny = Math.round(node.y);
+            if (x >= nx && x < nx + NODE_W && y >= ny && y < ny + NODE_H) return node;
+        }
+        return null;
     }
 
     private void layout() {

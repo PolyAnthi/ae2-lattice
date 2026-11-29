@@ -72,7 +72,7 @@ public final class TreeOverlay {
     // camera (world units = GUI pixels at zoom 1)
     private static final TreeCamera camera = new TreeCamera();
     private static boolean needFit = true;
-    private static boolean dragging, dragMoved;
+    private static final TreeInteraction interaction = new TreeInteraction();
 
     // layout rects, recomputed each frame
     private static int px0, py0, px1, py1, gx0, gy0, gx1, gy1, sideX1;
@@ -121,6 +121,7 @@ public final class TreeOverlay {
             treeMode = LatticeConfig.shouldOpenTree();
             needFit = true;
             flyers.clear();
+            interaction.cancel();
         }
         ClientState.setSubscribed(treeMode);
 
@@ -141,6 +142,7 @@ public final class TreeOverlay {
     public static void onClosing(ScreenEvent.Closing e) {
         if (e.getScreen() instanceof CraftingCPUScreen<?> && e.getScreen() == bound.get()) {
             ClientState.setSubscribed(false);
+            interaction.cancel();
         }
     }
 
@@ -150,6 +152,7 @@ public final class TreeOverlay {
         ClientState.setSubscribed(on);
         if (on) needFit = true;
         flyers.clear();
+        interaction.cancel();
     }
 
     private static boolean active(Screen s) {
@@ -329,6 +332,7 @@ public final class TreeOverlay {
         if (newJob) {
             needFit = true;
             flyers.clear();
+            interaction.cancel();
         }
         var model = ClientState.MODEL;
         if (model.layoutChanged && needFit) model.layoutChanged = false;
@@ -406,7 +410,8 @@ public final class TreeOverlay {
         bx = headerButton(g, font, bx, "Grid", mx, my, () -> setTreeMode(false),
                 List.of(Component.literal("Back to AE2's grid view")));
         bx = headerButton(g, font, bx, "Fit", mx, my, () -> needFit = true,
-                List.of(Component.literal("Fit the whole tree in view (F)")));
+                List.of(Component.literal(model.focusedNode() == null
+                        ? "Fit the whole tree in view (F)" : "Fit the selected branch in view (F)")));
         bx = headerButton(g, font, bx, LatticeConfig.THEME.get().label(), mx, my, LatticeConfig::cycleTheme,
                 List.of(Component.literal("Theme: " + LatticeConfig.THEME.get().label()),
                         Component.literal("Click or press T to cycle Classic / Dracula / Nord"),
@@ -467,7 +472,7 @@ public final class TreeOverlay {
         lx = legend(g, font, lx, ly, theme.fill(SCHEDULED), "To do");
         lx = legend(g, font, lx, ly, theme.fill(AVAILABLE), "Ready in CPU");
         lx = legend(g, font, lx, ly, theme.fill(STALLED), "Machine problem");
-        String hint = "Drag · Scroll · Click machine";
+        String hint = model.focusedNode() == null ? "Click recipe · Drag · Scroll" : "Click background to show all";
         if (px1 - 8 - font.width(hint) > lx) {
             g.drawString(font, hint, px1 - 8 - font.width(hint), ly, ink(MUTED, PANEL), false);
         }
@@ -520,16 +525,17 @@ public final class TreeOverlay {
         pose.scale(camera.zoom, camera.zoom, 1);
 
         // edges
-        for (var e : model.edges) drawEdge(g, font, model, e, now);
+        for (var e : model.edges) if (model.visible(e)) drawEdge(g, font, model, e, now);
 
         // nodes
         for (var n : model.nodes) {
+            if (!model.visible(n)) continue;
             var tt = drawNode(g, font, model, n, now, wmx, wmy, mouseInGraph);
             if (tt != null) tooltip = tt;
         }
 
         // flyers
-        drawFlyers(g, now);
+        drawFlyers(g, model, now);
         pose.popPose();
         return tooltip;
     }
@@ -607,6 +613,11 @@ public final class TreeOverlay {
         int border = st == Status.STALLED ? ink(ERROR, surface) : n == model.root ? ink(ACCENT, surface) : theme.border();
         // Pulse the outline only, so an output animation cannot wash out the card's text contrast.
         if (now < n.pulseUntil) border = ink(SUCCESS, surface);
+        // A separate focus ring preserves the card's status colour and any problem/pulse border.
+        if (n == model.focusedNode()) {
+            g.fill(x - 4, y - 4, x + W + 4, y + H + 4, ink(ACCENT, CANVAS));
+            g.fill(x - 2, y - 2, x + W + 2, y + H + 2, theme.fill(CANVAS));
+        }
         g.fill(x - 1, y - 1, x + W + 1, y + H + 1, border);
         if (n == model.root) g.fill(x - 2, y - 2, x + W + 2, y + H + 2, border);
         g.fill(x, y, x + W, y + H, bg);
@@ -911,6 +922,10 @@ public final class TreeOverlay {
         } else if (n.isLeaf() && n != model.root) {
             out.add(Component.literal("Raw material, pulled from ME storage").withStyle(style -> style.withColor(tip(MUTED) & 0xFFFFFF)));
         }
+        out.add(Component.literal(n == model.focusedNode()
+                ? "Focused · click the background to show all"
+                : "Click to focus this step and its ingredients")
+                .withStyle(style -> style.withColor(tip(ACCENT) & 0xFFFFFF)));
         return out;
     }
 
@@ -973,7 +988,7 @@ public final class TreeOverlay {
         return String.format("%.1f", ticks / 20.0);
     }
 
-    private static void drawFlyers(GuiGraphics g, long now) {
+    private static void drawFlyers(GuiGraphics g, TreeModel model, long now) {
         var mc = Minecraft.getInstance();
         var pose = g.pose();
         var it = flyers.iterator();
@@ -985,6 +1000,7 @@ public final class TreeOverlay {
                 it.remove();
                 continue;
             }
+            if (f.pop ? !model.visible(f.node) : !model.visible(f.edge)) continue;
             float px, py, scale;
             if (f.pop) {
                 px = f.node.x + TreeModel.NODE_W - 8 + t * 14;
@@ -1186,6 +1202,7 @@ public final class TreeOverlay {
     public static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
+        interaction.cancel();
         double mx = e.getMouseX(), my = e.getMouseY();
         if (e.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             for (var hit : hits) {
@@ -1201,8 +1218,7 @@ public final class TreeOverlay {
             }
         }
         if (inGraph(mx, my)) {
-            dragging = true;
-            dragMoved = false;
+            interaction.press(ClientState.MODEL, camera, e.getButton(), mx - gx0, my - gy0);
         }
     }
 
@@ -1210,18 +1226,17 @@ public final class TreeOverlay {
     public static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
-        dragging = false;
+        double mx = e.getMouseX(), my = e.getMouseY();
+        if (interaction.release(ClientState.MODEL, camera, e.getButton(), mx - gx0, my - gy0, inGraph(mx, my))) {
+            playClick();
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseDragged(ScreenEvent.MouseDragged.Pre e) {
         if (!active(e.getScreen())) return;
         e.setCanceled(true);
-        if (dragging) {
-            camera.x -= (float) (e.getDragX() / camera.zoom);
-            camera.y -= (float) (e.getDragY() / camera.zoom);
-            dragMoved = true;
-        }
+        interaction.drag(camera, e.getMouseX() - gx0, e.getMouseY() - gy0);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -1261,6 +1276,7 @@ public final class TreeOverlay {
     private static boolean overChip(double mx, double my) {
         double wx = (mx - gx0) / camera.zoom + camera.x, wy = (my - gy0) / camera.zoom + camera.y;
         for (var n : ClientState.MODEL.nodes) {
+            if (!ClientState.MODEL.visible(n)) continue;
             var s = ClientState.MODEL.state(n);
             if (s == null || s.machines().isEmpty()) continue;
             int cx0 = Math.round(n.x) + 6, cy0 = Math.round(n.y) + TreeModel.NODE_H + 1;

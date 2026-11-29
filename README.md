@@ -18,6 +18,10 @@ connects, which machine is working on it, and what that machine is actually doin
   contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
   their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **Focus a recipe**: click its card to highlight it and show only that step and its upstream ingredients
+  and recipes. Click another visible card to change focus, or the background to show the full tree again.
+  Dragging still pans; **Fit** (`F`) frames the visible branch. Focus stays selected during live updates
+  and resets when you switch jobs/CPUs. This only needs a client update.
 - **Machine chips**: the real machine for each step (with its icon and anvil name), and its real status:
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full

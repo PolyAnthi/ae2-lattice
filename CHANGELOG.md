@@ -1,5 +1,9 @@
 ## 1.0.1
 
+- Click a recipe card to highlight it and show only that step and its upstream recipes/materials.
+  Click another visible card to change focus, or the background to restore the full tree. Focus survives
+  live updates; Fit frames the visible branch, and dragging/machine clicks keep their existing actions.
+  Client update only; no network or server changes.
 - Fix blank crafting trees caused by dependency loops stretching the layout across empty columns.
   Keep cyclic recipes together and let Fit show every card in large graphs, with smooth zooming
   afterwards. Client update only; server data and protocol 9 are unchanged.
