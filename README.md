@@ -186,11 +186,16 @@ automatic updates. Other mods and world data are never replaced by the updater.
 
 When joining a multiplayer server, the client checks for a newer compatible published release and shows
 `[Lattice] Update available: CURRENT → NEW. [Download]` in chat. Click Download to open this fork's releases.
-The check runs in the background; each version is shown once per game launch, and reconnects reuse a
-two-hour cache. Offline checks are silent. Singleplayer does not trigger a join notice.
+If the server is outdated, a separate notice shows its installed version too:
+`[Lattice] Server Lattice is outdated: SERVER_VERSION → LATEST. [Download]`
+This works even when your client is current. The server version comes from Forge's existing login
+metadata, so older Lattice servers need no update. Missing or unrecognized versions produce no server notice.
 
-Notices compare against published releases, not the server's installed version. They work with older
-servers or servers without Lattice and never force an update or enable auto-install. To disable notices,
+Checks run in the background and share a two-hour cache, including failures. Client notices appear once
+per newer version per game launch; server notices appear once per server address/installed version/release.
+Offline checks are silent. Singleplayer does not trigger a join notice.
+
+Both notices compare against published releases. They never force an update or enable auto-install. To disable notices,
 set `updates.notifyOnJoin = false` in `config/ae2lattice-client.toml`. Disable both this setting and automatic
 updates to stop Lattice's GitHub update checks entirely.
 

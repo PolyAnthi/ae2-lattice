@@ -1,3 +1,13 @@
+## 1.0.6
+
+- Show the server's installed Lattice version and the latest compatible published release in a join
+  notice when the server is outdated, even if the client is already current. Read Forge's existing login
+  metadata so older Lattice servers work without an update; skip missing or unrecognized versions.
+- Share one two-hour release metadata cache between client and server notices, including failed checks.
+  Respect `updates.notifyOnJoin`, discard checks from disconnected sessions, and suppress repeated server
+  notices for the same address/installed version/release during a game launch.
+- Client-only feature; no new channels or packets. Base protocol 9 and independent updates are unchanged.
+
 ## 1.0.5
 
 - Add a client chat notice with a download link when joining a multiplayer server with an older Lattice

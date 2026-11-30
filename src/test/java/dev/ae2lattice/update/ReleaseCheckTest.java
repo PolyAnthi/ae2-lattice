@@ -26,11 +26,17 @@ public class ReleaseCheckTest {
         var first = checker.check("1.0.4");
         assertFalse(first.isDone());
         assertEquals(0, requests.get());
-        assertSame(first, checker.check("1.0.4"));
+        var rejoin = checker.check("1.0.4");
+        var server = checker.check("1.0.1");
+        assertEquals("Client and older server share the in-flight lookup", 1, tasks.size());
         tasks.remove().run();
         assertEquals("1.0.5", first.join().orElseThrow());
+        assertEquals(first.join(), rejoin.join());
+        assertEquals(first.join(), server.join());
         clock.set(TimeUnit.HOURS.toNanos(2) - 1);
-        assertSame(first, checker.check("1.0.4"));
+        assertEquals(first.join(), checker.check("1.0.4").join());
+        assertEquals(1, requests.get());
+        assertTrue(tasks.isEmpty());
         clock.incrementAndGet();
         var refreshed = checker.check("1.0.4");
         assertNotSame(first, refreshed);
@@ -48,7 +54,7 @@ public class ReleaseCheckTest {
             throw new IOException("offline");
         }, Runnable::run, clock::get);
         assertTrue(checker.check("1.0.4").join().isEmpty());
-        assertTrue(checker.check("1.0.4").join().isEmpty());
+        assertTrue(checker.check("1.0.1").join().isEmpty());
         assertEquals(1, requests.get());
         clock.set(TimeUnit.HOURS.toNanos(2));
         assertTrue(checker.check("1.0.4").join().isEmpty());
@@ -64,6 +70,11 @@ public class ReleaseCheckTest {
         assertEquals(0, requests.get());
         assertTrue(checker.check("1.0.5").join().isEmpty());
         assertTrue(checker.check("1.0.6").join().isEmpty());
+        assertEquals("1.0.5", checker.check("1.0.1").join().orElseThrow());
+        assertEquals("A current or ahead-of-release client still checks an older server from the same metadata", 1, requests.get());
+        for (String version : new String[] {null, "", "unknown", "1.0.1-dev", "1.0.1\u00a7c"})
+            assertTrue(checker.check(version).join().isEmpty());
+        assertEquals(1, requests.get());
         var malformed = new ReleaseCheck((uri, limit) -> "unavailable".getBytes(StandardCharsets.UTF_8), Runnable::run, () -> 0);
         assertTrue(malformed.check("1.0.4").join().isEmpty());
     }

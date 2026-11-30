@@ -22,7 +22,6 @@ public final class ReleaseCheck {
     private final UpdateDownload.Fetcher fetcher;
     private final Executor executor;
     private final LongSupplier clock;
-    private String checkedVersion;
     private long checkedAt;
     private CompletableFuture<Optional<String>> cached;
 
@@ -39,18 +38,19 @@ public final class ReleaseCheck {
     synchronized CompletableFuture<Optional<String>> check(String current) {
         if (UpdateRelease.normalize(current) == null) return CompletableFuture.completedFuture(Optional.empty());
         long now = clock.getAsLong();
-        // Cache failures too, so reconnects cannot hammer GitHub while offline or rate-limited.
-        if (cached != null && current.equals(checkedVersion)
-                && (!cached.isDone() || now - checkedAt < TimeUnit.HOURS.toNanos(UpdateConfig.CHECK_INTERVAL_HOURS))) return cached;
-        checkedVersion = current;
-        checkedAt = now;
-        cached = CompletableFuture.supplyAsync(() -> {
-            try { return UpdateDownload.find(current, fetcher).map(UpdateRelease::version); }
-            catch (Exception failure) {
-                Lattice.LOG.debug("Lattice update notice check unavailable: {}", failure.getMessage());
-                return Optional.empty();
-            }
-        }, executor);
-        return cached;
+        // One release lookup serves both the client and any server versions, including when the client
+        // is already current. Cache failures too, so reconnects cannot hammer GitHub while offline.
+        if (cached == null || cached.isDone()
+                && now - checkedAt >= TimeUnit.HOURS.toNanos(UpdateConfig.CHECK_INTERVAL_HOURS)) {
+            checkedAt = now;
+            cached = CompletableFuture.supplyAsync(() -> {
+                try { return UpdateDownload.find("0.0.0", fetcher).map(UpdateRelease::version); }
+                catch (Exception failure) {
+                    Lattice.LOG.debug("Lattice update notice check unavailable: {}", failure.getMessage());
+                    return Optional.empty();
+                }
+            }, executor);
+        }
+        return cached.thenApply(latest -> latest.filter(version -> UpdateRelease.compare(version, current) > 0));
     }
 }
