@@ -99,6 +99,11 @@ tasks.named('jar', Jar).configure {
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
                 'Implementation-Vendor'   : mod_authors,
+                'Lattice-Update-Format'    : '1',
+                'Lattice-Update-Repository': 'PolyAnthi/ae2-lattice',
+                'Lattice-Minecraft'        : minecraft_version,
+                'Lattice-Loader'           : 'forge',
+                'Lattice-Base-Protocol'    : '9',
         ])
     }
     finalizedBy 'reobfJar'

@@ -152,6 +152,35 @@ as usual.
   These settings only require updating the client;
   existing configs default to Classic.
 - `<world>/serverconfig/ae2lattice-server.toml`: how often open tree views are updated
+- `config/ae2lattice-updates.toml`: optional automatic updates for this local installation (client or server).
+
+## Optional automatic updates
+
+Disabled by default. To enable, edit `config/ae2lattice-updates.toml` and restart:
+
+```toml
+[updates]
+enabled = true
+```
+
+Lattice checks [this fork's GitHub releases](https://github.com/PolyAnthi/ae2-lattice/releases) at startup and
+every six hours in the background, with a final check at shutdown limited to 20 seconds. It downloads only
+newer published stable releases with the exact
+`ae2lattice-1.20.1-VERSION.jar` asset, a GitHub SHA-256 digest and this fork's Forge/protocol-9 compatibility
+manifest. The release and compiled JAR must exist: ordinary branch pushes and source archives are not
+updates. The Release workflow builds and publishes the asset; builds from 1.0.4 onward
+include the required manifest. Clients and servers enable this setting independently.
+
+Verified updates are staged under `mods/.lattice-updates` without altering the running mod. When the process
+shuts down, a helper waits for the game/server JVM to exit, checks the old and new file hashes again, keeps
+the old JAR as a `.bak` there and replaces it atomically. This also handles Windows' loaded-JAR locks.
+The installed filename stays the same; its internal mod version changes on the next launch. No forced
+shutdown or automatic restart occurs. Offline/rate-limited checks, invalid downloads or unsafe replacement
+conditions leave the current JAR untouched. Check the game log and `mods/.lattice-updates/updater.log` for
+results. Allow shutdown to finish before restarting; process supervisors must allow the helper to finish.
+
+To roll back with the game/server stopped, replace the Lattice JAR with the desired `.bak` file and disable
+automatic updates. Other mods and world data are never replaced by the updater.
 
 ## Building
 

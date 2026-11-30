@@ -4,6 +4,14 @@
   reaches only one controller. Deduplicate input buses/hatches; multiple destinations and incomplete
   routes still require recipe evidence. This fixes missing to-do EBF previews on a dedicated subnet.
   Server update required; existing clients benefit through unchanged protocol-9 snapshots.
+- Add optional automatic updates, disabled by default in `config/ae2lattice-updates.toml` (`updates.enabled`).
+  Independently check this fork's published stable GitHub releases on client/server startup, every six
+  hours and at shutdown (bounded to 20 seconds). Require a newer numeric version, exact Forge 1.20.1
+  asset, GitHub SHA-256 and compatibility manifest.
+- Stage verified downloads without changing the running mod. At JVM shutdown, launch a small JDK-only helper
+  that waits for the parent to exit, verifies both files, preserves a backup and atomically replaces only
+  the loaded Lattice JAR. Keep its filename to prevent duplicate mods. Use a hidden Java process on Windows.
+  Failed checks/downloads leave the installed mod intact; no release or no opt-in means no replacement.
 - Base protocol 9, optional installation on both sides and saved tracking data remain compatible.
 
 ## 1.0.3
