@@ -15,6 +15,11 @@
     "CraftingServiceAccessor",
     "MolecularAssemblerAccessor"
   ],
+  "client": [
+    "client.EmiAnimatedTextureMixin",
+    "client.LdlibProgressTextureMixin",
+    "client.ModularUiProgressMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

@@ -3,7 +3,6 @@ plugins {
     id 'idea'
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
     id 'org.spongepowered.mixin' version '0.7.+'
-    id 'com.modrinth.minotaur' version '2.+'
 }
 
 version = mod_version
@@ -52,6 +51,11 @@ repositories {
         url = 'https://maven.terraformersmc.com/releases/'
         content { includeGroup 'dev.emi' }
     }
+    maven {
+        name = 'Modrinth (compatibility test fixtures)'
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
 }
 
 dependencies {
@@ -61,6 +65,13 @@ dependencies {
     compileOnly fg.deobf("appeng:appliedenergistics2-forge:${ae2_version}")
     // optional: only used to tell EMI to get out of the way while the tree is open
     compileOnly fg.deobf("dev.emi:emi-forge:1.1.24+1.20.1:api")
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation fg.deobf("appeng:appliedenergistics2-forge:${ae2_version}")
+    // Read EMI's real widget bytecode in the optional progress-hook contract test; no mod bootstrap.
+    testRuntimeOnly fg.deobf("dev.emi:emi-forge:1.1.24+1.20.1:api")
+    // Exact LDLib release bundled with Monifactory's GTCEu 7.5.3. Never bundled in Lattice.
+    testRuntimeOnly 'maven.modrinth:ldlib:ZED9HBe4'
 }
 
 tasks.named('processResources', ProcessResources).configure {
@@ -87,30 +98,21 @@ tasks.named('jar', Jar).configure {
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
                 'Implementation-Vendor'   : mod_authors,
+                'Lattice-Update-Format'    : '1',
+                'Lattice-Update-Repository': 'PolyAnthi/ae2-lattice',
+                'Lattice-Minecraft'        : minecraft_version,
+                'Lattice-Loader'           : 'forge',
+                'Lattice-Base-Protocol'    : '9',
         ])
     }
     finalizedBy 'reobfJar'
 }
 
-// ---- Publishing to Modrinth: set MODRINTH_TOKEN, then `gradlew modrinth`
-modrinth {
-    token = System.getenv('MODRINTH_TOKEN')
-    projectId = modrinth_slug
-    versionNumber = project.version
-    versionName = "Lattice ${project.version}"
-    versionType = 'release'
-    uploadFile = jar
-    gameVersions = [minecraft_version]
-    loaders = ['forge']
-    // release-notes.md is written by the release workflow (this version's section of CHANGELOG.md)
-    changelog = file('release-notes.md').exists() ? file('release-notes.md').text : ''
-    dependencies {
-        required.project 'ae2'
-        optional.project 'emi'
-    }
-}
-tasks.named('modrinth') { dependsOn 'reobfJar' }
-
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test).configure {
+    workingDir = layout.buildDirectory.dir('test-run').get().asFile
+    doFirst { workingDir.mkdirs() }
 }

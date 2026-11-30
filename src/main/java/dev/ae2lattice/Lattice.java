@@ -21,9 +21,16 @@ public class Lattice {
     public Lattice() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, LatticeConfig.CLIENT_SPEC);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, LatticeConfig.SERVER_SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, dev.ae2lattice.update.UpdateConfig.SPEC,
+                "ae2lattice-updates.toml");
         LatticeNetwork.register();
+        dev.ae2lattice.net.RawResourceNetwork.register();
+        dev.ae2lattice.net.CraftingControlNetwork.register();
         MinecraftForge.EVENT_BUS.register(ServerHooks.class);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::commonSetup);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(
+                (net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent event) ->
+                        event.enqueueWork(dev.ae2lattice.update.AutoUpdater::start));
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> dev.ae2lattice.client.ClientInit::init);
     }
 

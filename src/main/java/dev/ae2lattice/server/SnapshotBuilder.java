@@ -2,6 +2,7 @@ package dev.ae2lattice.server;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -58,7 +59,7 @@ final class SnapshotBuilder {
 
         var tasks = ja.ae2lattice$getTasks();
         for (var d : tasks.keySet()) jt.track(d);
-        recoverUnseenSteps(cpu, jt);
+        jt.reconcile(ja.ae2lattice$getWaitingFor().list);
 
         var d = new SnapshotData();
         d.hasJob = true;
@@ -85,60 +86,71 @@ final class SnapshotBuilder {
         }
 
         var server = cpu.getLevel() != null ? cpu.getLevel().getServer() : null;
+        // Shared subnets may be candidates for many patterns; probe each location once per snapshot.
+        var readings = new HashMap<String, MachineProbe.Reading>();
+        var associations = activeMachineAssociations(cpu);
         Set<AEKey> keys = new LinkedHashSet<>();
         for (var pt : jt.patterns.values()) {
             var tp = tasks.get(pt.details);
             long remainingRuns = tp == null ? 0 : ((TaskProgressAccessor) tp).ae2lattice$getValue();
 
-            // AE2's own bookkeeping: how much of this step's output is currently out in machines.
+            // Per-pattern dispatch/return accounting; never copy the shared item total onto every recipe.
             var primary = pt.details.getPrimaryOutput();
-            long inMachines = primary == null ? 0 : logic.getWaitingFor(primary.what());
-            if (inMachines <= 0) {
-                pt.inflight.clear(); // nothing can be in flight; drop stale attribution data
+            long inMachines = jt.inMachines(pt);
+            if (inMachines == 0) {
                 pt.lastOutputTick = now; // the "no output since" clock only runs while something is out
             }
 
+            if (pt.machines.values().removeIf(machine -> dev.ae2lattice.ProviderFilter.isProviderIcon(machine.icon))) {
+                pt.lastScanTick = Long.MIN_VALUE / 2;
+            }
             if ((pt.machines.isEmpty() && now - pt.lastScanTick > 100) || now - pt.lastScanTick > 1200) {
                 pt.lastScanTick = now;
                 scanProviders(cpu, pt);
             }
+            associations.inherit(pt);
 
             // Which CPU does AE2 hand this item's outputs to next? (its own order: first CPU still waiting for it)
-            var servedBy = primary == null || inMachines <= 0 ? null : firstWaitingCpu(cpu, primary.what());
+            var servedBy = primary == null || inMachines == 0 ? null : firstWaitingCpu(cpu, primary.what());
             boolean otherCpuFirst = servedBy != null && servedBy != cpu;
 
             // Ask each machine about itself. Nothing here is estimated.
-            var machines = new ArrayList<MachineInfo>(pt.machines.size());
-            for (var m : pt.machines.values()) {
-                var r = MachineProbe.probe(server, m.dim, m.pos);
+            var machines = new ArrayList<MachineInfo>();
+            for (var entry : pt.machines.entrySet()) {
+                var m = entry.getValue();
+                var r = readings.computeIfAbsent(entry.getKey(), key -> MachineProbe.probe(server, m.dim, m.pos));
+                var target = targetOf(pt, r);
+                if (!m.include(target, r.identity() != null)) continue;
+                if (target == SnapshotData.Target.THIS_STEP && inMachines > 0 && !otherCpuFirst) m.used = true;
+                if (machines.size() >= 8) continue; // Same wire/display bound, applied after matching.
                 var state = r.state();
                 var prov = m.provider.get();
                 // The pattern provider holding items it couldn't insert is a fact about the provider, not a guess.
                 if ((state == MachineState.IDLE || state == MachineState.UNKNOWN) && prov != null && prov.isBusy()) {
                     state = MachineState.INPUT_FULL;
                 }
-                var target = targetOf(pt, r);
                 // The machine may be running exactly this recipe - but if AE2 gives the result to another CPU
                 // first, it's not working for *this* CPU.
-                if (otherCpuFirst && target != SnapshotData.Target.OTHER) target = SnapshotData.Target.OTHER;
+                if (inMachines == 0 || otherCpuFirst) target = SnapshotData.Target.OTHER;
                 var busyWith = ItemStack.EMPTY;
                 if (target == SnapshotData.Target.OTHER) {
                     if (!r.making().isEmpty()) busyWith = new ItemStack(r.making().iterator().next());
                     else if (r.consuming() != null) busyWith = new ItemStack(r.consuming());
                 }
                 // Slot contents only for steps that still have work (keeps packets small on big jobs).
-                var inv = (inMachines > 0 || remainingRuns > 0)
+                var inv = (inMachines != 0 || remainingRuns > 0)
                         ? InventoryReader.read(server, m.dim, m.pos) : List.<SnapshotData.InvGroup>of();
                 machines.add(new MachineInfo(m.pos, m.dim.location(), m.icon, m.name, state,
                         r.progress(), r.maxProgress(), r.reason(), target, busyWith, inv,
-                        (inMachines > 0 || remainingRuns > 0) ? r.recipe() : List.<SnapshotData.InvGroup>of(),
+                        (inMachines != 0 || remainingRuns > 0) ? r.recipe() : List.<SnapshotData.InvGroup>of(),
                         r.recipeId()));
             }
 
             long since = inMachines > 0 ? now - pt.lastOutputTick : 0;
             d.states.add(new PatternState(pt.id, remainingRuns, inMachines,
                     (int) Math.min(Integer.MAX_VALUE, since), machines,
-                    otherCpuFirst ? cpuName(servedBy) : null));
+                    otherCpuFirst ? cpuName(servedBy) : null)
+                    .forClient(sub.supportsUnknownCounts, primary == null ? 0 : logic.getWaitingFor(primary.what())));
 
             for (var o : pt.details.getOutputs()) if (o != null) keys.add(o.what());
             for (var in : pt.details.getInputs()) {
@@ -179,11 +191,28 @@ final class SnapshotBuilder {
         return n != null ? n : net.minecraft.network.chat.Component.literal("another CPU");
     }
 
+    /** Consult other active jobs locally; no all-CPU packet stream or cross-network observations. */
+    private static MachineAssociations activeMachineAssociations(CraftingCPUCluster viewed) {
+        var result = new MachineAssociations();
+        var grid = viewed.getGrid();
+        if (grid != null && grid.getCraftingService() instanceof CraftingService service) {
+            for (var cpu : ((dev.ae2lattice.mixin.CraftingServiceAccessor) (Object) service).ae2lattice$getCpus()) {
+                if (cpu == viewed || cpu.getGrid() != grid) continue;
+                var track = LatticeTracker.get(cpu); // Ignores finished jobs and replaces stale job tracking.
+                if (track != null) result.add(track);
+            }
+        }
+        return result;
+    }
+
     /**
-     * Is the machine's current work this step's? Compares the machine's own current recipe outputs (GregTech) or
-     * current input item (furnace) with this pattern. UNKNOWN if the machine doesn't tell us.
+     * Prefer the full consumed-input/primary-output identity. The older output/input-only evidence remains
+     * a fallback for dedicated destinations, but cannot confirm a shared-subnet candidate.
      */
-    private static SnapshotData.Target targetOf(PatternTrack pt, MachineProbe.Reading r) {
+    static SnapshotData.Target targetOf(PatternTrack pt, MachineProbe.Reading r) {
+        if (r.identity() != null) {
+            return r.identity().matches(pt.details) ? SnapshotData.Target.THIS_STEP : SnapshotData.Target.OTHER;
+        }
         if (!r.making().isEmpty()) {
             for (var o : pt.details.getOutputs()) {
                 if (o != null && o.what() instanceof AEItemKey ik && r.making().contains(ik.getItem())) {
@@ -215,33 +244,6 @@ final class SnapshotBuilder {
             ins.add(new GenericStack(poss[0].what(), poss[0].amount() * in.getMultiplier()));
         }
         return new PatternInfo(pt.id, outs, ins);
-    }
-
-    /**
-     * Steps whose runs were all handed out before we started watching (e.g. after a restart) are no longer in
-     * AE2's task list and were never seen being pushed. But if AE2 is still waiting for their output, they're
-     * clearly part of this job - ask AE2 which pattern makes that item.
-     */
-    private static void recoverUnseenSteps(CraftingCPUCluster cpu, JobTrack jt) {
-        var waiting = new java.util.HashSet<AEKey>();
-        cpu.craftingLogic.getAllWaitingFor(waiting);
-        if (waiting.isEmpty()) return;
-        var grid = cpu.getGrid();
-        if (grid == null || !(grid.getCraftingService() instanceof CraftingService cs)) return;
-        for (var key : waiting) {
-            boolean known = false;
-            for (var pt : jt.patterns.values()) {
-                if (pt.produces(key)) {
-                    known = true;
-                    break;
-                }
-            }
-            if (known) continue;
-            for (var pattern : cs.getCraftingFor(key)) {
-                jt.track(pattern);
-                break;
-            }
-        }
     }
 
     /** Before a pattern has ever been pushed we can still show where it *would* go. */

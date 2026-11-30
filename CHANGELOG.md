@@ -1,3 +1,130 @@
+## 1.0.5
+
+- Add a client chat notice with a download link when joining a multiplayer server with an older Lattice
+  version than this fork's latest compatible published release. Enabled by default; disable with
+  `updates.notifyOnJoin` in `config/ae2lattice-client.toml`. Checks run in the background, fetch metadata
+  only and cache results/failures for two hours. Show each newer version once per game launch and discard
+  responses from disconnected sessions. Works with older servers and servers without Lattice.
+- Check for opted-in automatic updates every two hours instead of six. Automatic installation remains
+  off by default and independent of client notices; startup and bounded shutdown checks remain.
+- Replace upstream Modrinth/CurseForge publishing with GitHub Releases for PolyAnthi/ae2-lattice.
+  Build/test on Windows and Linux for branches, PRs and releases. Publish the tested JAR and SHA-256
+  on pushes to main, via a version tag or the manual Release workflow. Main pushes with an already-published
+  version build/test and skip publishing successfully. Validate the changelog, tag, packaged version and
+  updater compatibility metadata; never overwrite a published release. Remove unused upstream publishing config.
+- Keep protocol 9, independent client/server updates and saved tracking compatibility unchanged.
+
+## 1.0.4
+
+- Show a destination before its recipe starts when a fully resolved interface/storage-bus or tunnel route
+  reaches only one controller. Deduplicate input buses/hatches; multiple destinations and incomplete
+  routes still require recipe evidence. This fixes missing to-do EBF previews on a dedicated subnet.
+  Server update required; existing clients benefit through unchanged protocol-9 snapshots.
+- Add optional automatic updates, disabled by default in `config/ae2lattice-updates.toml` (`updates.enabled`).
+  Independently check this fork's published stable GitHub releases on client/server startup, every six
+  hours and at shutdown (bounded to 20 seconds). Require a newer numeric version, exact Forge 1.20.1
+  asset, GitHub SHA-256 and compatibility manifest.
+- Stage verified downloads without changing the running mod. At JVM shutdown, launch a small JDK-only helper
+  that waits for the parent to exit, verifies both files, preserves a backup and atomically replaces only
+  the loaded Lattice JAR. Keep its filename to prevent duplicate mods. Use a hidden Java process on Windows.
+  Failed checks/downloads leave the installed mod intact; no release or no opt-in means no replacement.
+- Base protocol 9, optional installation on both sides and saved tracking data remain compatible.
+
+## 1.0.3
+
+- Batch graph and dot-grid rendering, and skip off-screen cards, connections and item animations.
+  Adapted from upstream commit `e078b0f` by aaronmahlke; no developer benchmark is included.
+  Preserve drawing order for AE2 fluid icons and other custom key renderers that draw immediately.
+- Account for full byproduct-card height, machine chips, focus visibility and actual connection routes
+  when culling. Reuse connection geometry for drawing and hover detection within each frame.
+- Hide tiny graph labels and dense dots at far zoom. Text thresholds include Minecraft's GUI scale;
+  icons, status colours and full hover details remain available. Set `view.simplifyZoomedOut = false`
+  in the client config to keep all labels and dots at every zoom.
+- Client rendering update only. Server behaviour, base protocol 9 and existing compatibility are unchanged.
+
+## 1.0.2
+
+- Declutter recipe hovers with a single progress-count line and shorter pattern headings. Keep the
+  full pattern, waiting reasons and machine problems visible; hold Shift for diagnostics and shortcuts.
+- Keep machine hovers focused on status and the current recipe. Hold Shift for live inventory,
+  coordinates, distance and dimension. Recipe progress animations still follow the machine.
+- Shorten missing-input hovers while retaining exact shortfalls; Shift explains how they are counted.
+- Client-only UI update. Server/common code and base protocol 9 are unchanged; existing servers work.
+
+## 1.0.1
+
+- Show AE2's synchronized `Can't Store Contents!` warning before any last-job summary or completion
+  animation, instead of claiming the CPU is free while it still holds contents ME storage cannot accept.
+  Client-only correction; no server or protocol change needed.
+- Keep confirmed machine destinations visible when they run another recipe, with busy/queued status.
+  Reuse destination evidence for the same pattern from other active CPUs on the same grid, limited to
+  known routes and matching dimension/position. Keep each job's counts and current-work attribution separate.
+  This server fix uses existing protocol-9 snapshots and benefits older clients too; no new channel is needed.
+- Show consumed secondary outputs on their recipe card, with separate connection ports and routes for
+  multiple ingredients from the same recipe. Keep unused byproducts in the pattern hover and preserve
+  recipe-specific machine counts. Fit, focus, and card spacing include the extra output rows. Client only.
+- Add a client-only waiting label below to-do cards without a reported machine. Count distinct encoded
+  ingredients short of one craft using the CPU's ready stock; hovering lists exact shortfalls and
+  distinguishes missing machine data from provider entries hidden by the client. Keep reported busy
+  machines and their current-recipe previews even when this step's ingredients are not ready.
+- Strip embedded Minecraft colour/style codes from copied patterns and raw-resource totals.
+- Flush and clear the previous UI layer's depth before drawing popups and machine panels, so graph
+  item icons cannot show through their backgrounds, including nested machine hovers.
+- Exclude AE2/ExtendedAE pattern providers from machine destinations, cached associations and counts.
+  Keep real Molecular Assemblers and GregTech controllers. Filter legacy server entries on the client
+  as well; the server correction also benefits older clients without changing protocol 9.
+- Add a machine chooser on `+N` / right-click, plus distance and dimension in machine hovers.
+- Add EMI `R`/`U` shortcuts on hovered recipe cards, connections and raw-resource rows, exact connection
+  quantity tooltips at normal UI size, and pattern-to-clipboard via right-click or `Ctrl+C`.
+- Add an optional raw-resource calculation for the full requested craft or one selected pattern run.
+  Check encoded network patterns recursively even for stored intermediates; use batch quantities and
+  available surplus, account for returned tools, and disclose alternative routes. Report loops/limits
+  without mislabelling intermediates as raw or presenting partial totals as complete.
+- Add optional Suspend/Resume controls that pause only new CPU dispatches, preserving machine output
+  insertion. Persist suspension separately in Lattice's version-1 tracking metadata, defaulting to false
+  for old/absent data. Older builds ignore the new metadata field.
+- Negotiate raw resources and crafting control on separate optional capability channels. Keep protocol 9,
+  existing packet IDs and bytes unchanged; send extensions only to peers advertising them. Validate
+  requests against the player's current crafting menu, selected CPU and job ID.
+- Follow MAE2 Pattern/Item/Fluid Multi-P2P outputs to the actual machines, including multiblock controllers,
+  chained tunnels, and storage-bus subnet routes. Match tunnel type, frequency, direction, and active network;
+  deduplicate destinations and retain recipe-specific machine attribution. Also handle ordinary item/fluid
+  P2P and MAE2 Pattern P2P routes. Server update required; protocol 9 and client compatibility are unchanged.
+- Hover a recipe card to see its pattern inputs and outputs with item/fluid icons and full per-craft
+  quantities, including byproducts. Uses existing pattern snapshots; only the client needs updating.
+- Click a recipe card to highlight it and show only that step and its upstream recipes/materials.
+  Click another visible card to change focus, or the background to restore the full tree. Focus survives
+  live updates; Fit frames the visible branch, and dragging/machine clicks keep their existing actions.
+  Client update only; no network or server changes.
+- Fix blank crafting trees caused by dependency loops stretching the layout across empty columns.
+  Keep cyclic recipes together and let Fit show every card in large graphs, with smooth zooming
+  afterwards. Client update only; server data and protocol 9 are unchanged.
+- Fix shared-subnet machine counts: require a matching current recipe before associating a subnet
+  destination with a step, comparing consumed inputs, fluids, and amounts relative to the primary output.
+  Keep confirmed associations through idle pauses, exclude machines running different recipes, and
+  deduplicate multiblock controllers by dimension and position. Server update only; protocol 9 is unchanged.
+- Sync recipe-hover progress animations to the hovered machine's reported progress instead of the
+  recipe viewer's repeating demo timer. Scope the change to Lattice's hover, support EMI/LDLib/ModularUI,
+  and keep paused recipes visible. Client update only; the protocol and server data are unchanged.
+- Add saved client themes: Classic, Dracula, and Nord. Cycle with the theme button or `T` in tree view.
+  Apply the palette to cards, machine chips, CPU selection, tooltips, and job summaries.
+- Replace hardcoded gold status text with colours checked for 4.5:1 contrast against each themed surface.
+  Pulse card borders rather than washing out text when machine outputs return.
+- Keep themes local to the client; no server update or network protocol change is required.
+- Preserve mixed-version compatibility with protocol-9 clients and servers. Negotiate unknown-count
+  display support on an optional capability channel; older clients receive their legacy item total
+  when recipe history is missing, instead of an unsupported negative count.
+- Track "in machine" output counts per recipe on the server, including partial returns and large batches.
+  Identical returned outputs are credited in dispatch order because AE2 does not identify their source recipe.
+- Save recipe output tracking with the crafting CPU so counts survive restarts and chunk reloads.
+  Jobs without saved tracking show unknown recipe counts until their untracked outputs return.
+- Use recipe-specific "in machine" counts in client tooltips and status colours as well as cards.
+- Fix recipe cards and tooltips sharing "to do" counts when multiple recipes produce the same item.
+  Counts now use each recipe's remaining runs and output amounts; only a client update is needed.
+- Advertise Lattice as optional for clients in Forge's server compatibility display.
+- Only accept tree subscriptions and send snapshots for clients that have the Lattice network channel.
+- Document optional client installation and the server requirement for live tree data.
+
 ## 1.0.0
 
 First public release.

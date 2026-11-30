@@ -1,22 +1,79 @@
-name: Build
+name: Build and test
 
 on:
   push:
-    branches: [main]
+    # Main is built once by Release through workflow_call.
+    branches-ignore: [main]
   pull_request:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      version:
+        description: Version tested and packaged from gradle.properties
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.workflow != 'Release' }}
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew build --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: lattice-jar
-          path: build/libs/*.jar
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test release validation
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Read version and changelog
+        id: release
+        run: python .github/scripts/release.py prepare
+      - name: Build and test (Linux)
+        if: runner.os == 'Linux'
+        run: bash ./gradlew build --no-daemon
+      - name: Build and test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\gradlew.bat build --no-daemon
+      - name: Verify updater-compatible JAR
+        run: python .github/scripts/release.py verify
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ runner.os }}
+          path: |
+            build/reports/tests/test/
+            build/test-results/test/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Packaged mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: lattice-${{ steps.release.outputs.version }}-${{ runner.os }}
+          path: |
+            ${{ steps.release.outputs.jar }}
+            ${{ steps.release.outputs.jar }}.sha256
+          retention-days: 14
+          if-no-files-found: error

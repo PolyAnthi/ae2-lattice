@@ -44,12 +44,13 @@ final class MachineProbe {
     /** @param recipe the running recipe as two groups ("in", "out"); empty if the machine doesn't expose it */
     /** @param recipeId ID of the recipe the machine is running right now (for showing it in EMI), if known */
     record Reading(MachineState state, int progress, int maxProgress, @Nullable Component reason,
-            Set<Item> making, @Nullable Item consuming, List<InvGroup> recipe, @Nullable ResourceLocation recipeId) {
-        static final Reading UNLOADED = new Reading(MachineState.UNLOADED, 0, 0, null, Set.of(), null, List.of(), null);
-        static final Reading UNKNOWN = new Reading(MachineState.UNKNOWN, 0, 0, null, Set.of(), null, List.of(), null);
+            Set<Item> making, @Nullable Item consuming, List<InvGroup> recipe, @Nullable ResourceLocation recipeId,
+            @Nullable RecipeIdentity identity) {
+        static final Reading UNLOADED = new Reading(MachineState.UNLOADED, 0, 0, null, Set.of(), null, List.of(), null, null);
+        static final Reading UNKNOWN = new Reading(MachineState.UNKNOWN, 0, 0, null, Set.of(), null, List.of(), null, null);
 
         static Reading of(MachineState s, int progress, int max, @Nullable Component reason) {
-            return new Reading(s, progress, max, reason, Set.of(), null, List.of(), null);
+            return new Reading(s, progress, max, reason, Set.of(), null, List.of(), null, null);
         }
     }
 
@@ -90,12 +91,17 @@ final class MachineProbe {
         if (st == MachineState.IDLE) return Reading.of(st, 0, 0, null);
         // which smelting recipe is it on? (vanilla recipe lookup for the item in its input slot)
         ResourceLocation rid = null;
+        RecipeIdentity identity = null;
         if (f.getLevel() != null) {
             RecipeType<? extends AbstractCookingRecipe> type = f instanceof BlastFurnaceBlockEntity ? RecipeType.BLASTING
                     : f instanceof SmokerBlockEntity ? RecipeType.SMOKING : RecipeType.SMELTING;
-            rid = f.getLevel().getRecipeManager().getRecipeFor(type, f, f.getLevel()).map(r -> r.getId()).orElse(null);
+            var recipe = f.getLevel().getRecipeManager().getRecipeFor(type, f, f.getLevel()).orElse(null);
+            if (recipe != null) {
+                rid = recipe.getId();
+                identity = RecipeIdentity.cooking(recipe, f.getLevel().registryAccess());
+            }
         }
-        return new Reading(st, progress, total, null, Set.of(), consuming, List.of(), rid);
+        return new Reading(st, progress, total, null, Set.of(), consuming, List.of(), rid, identity);
     }
 
     /** AE2 molecular assembler: progress 0-100 %, powered, and the pattern it's working on. */
@@ -105,13 +111,15 @@ final class MachineProbe {
         boolean gridEmpty = acc.lattice$getGrid().isEmpty();
         if (plan == null && gridEmpty) return Reading.of(MachineState.IDLE, 0, 0, null);
         if (!ma.isPowered()) {
-            return new Reading(MachineState.WAITING, 0, 0, Component.literal("no power"), Set.of(), null, List.of(), null);
+            return new Reading(MachineState.WAITING, 0, 0, Component.literal("no power"), Set.of(), null, List.of(), null,
+                    plan == null ? null : RecipeIdentity.fromPattern(plan));
         }
         Set<Item> making = new LinkedHashSet<>();
         var out = plan == null ? null : plan.getPrimaryOutput();
         if (out != null && out.what() instanceof appeng.api.stacks.AEItemKey ik) making.add(ik.getItem());
         // progress is a percentage for assemblers: encoded as maxProgress = -100 (see MachineInfo.isPercent)
-        return new Reading(MachineState.WORKING, ma.getCraftingProgress(), -100, null, making, null, List.of(), null);
+        return new Reading(MachineState.WORKING, ma.getCraftingProgress(), -100, null, making, null, List.of(), null,
+                plan == null ? null : RecipeIdentity.fromPattern(plan));
     }
 
     /** GregTech CEu: MetaMachineBlockEntity -> MetaMachine -> RecipeLogic. Reflection, so GT stays optional. */
@@ -147,7 +155,7 @@ final class MachineProbe {
         }
         ResourceLocation rid = recipe instanceof Recipe<?> r ? r.getId() : null;
         return new Reading(st, progress, max, st == MachineState.WAITING ? reason : null, making, null,
-                recipeGroups(recipe), rid);
+                recipeGroups(recipe), rid, RecipeIdentity.gregtech(recipe));
     }
 
     /**

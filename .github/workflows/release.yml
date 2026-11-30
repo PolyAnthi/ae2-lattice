@@ -1,76 +1,71 @@
-# Push a tag like v1.0.1 -> build, then publish to GitHub Releases, Modrinth and CurseForge.
-# The version comes from the tag; release notes come from that version's "## x.y.z" section in CHANGELOG.md.
+# Publishes this fork only. The same tested JAR is used by manual downloads and the updater.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: lattice-release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    if: github.repository == 'PolyAnthi/ae2-lattice'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     env:
-      CF_PROJECT_ID: '1835183'
-      # CurseForge game version ids: 1.20.1, Forge, Java 17, Client, Server
-      CF_GAME_VERSIONS: '[9990, 7498, 8326, 9638, 9639]'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v5
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Version and release notes
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read release version and tag
+        id: release
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python .github/scripts/release.py prepare --tag "$RELEASE_TAG"
+      - uses: actions/download-artifact@v4
+        with:
+          name: lattice-${{ needs.build.outputs.version }}-Linux
+          path: build/libs
+      - name: Verify release asset
+        run: python .github/scripts/release.py verify
+      - name: Publish GitHub release
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          JAR: ${{ steps.release.outputs.jar }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          awk -v v="$VERSION" '
-            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
-            found { print }
-          ' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "::error::CHANGELOG.md has no '## $VERSION' section"; exit 1
+          if gh release view "$TAG" --json isDraft --jq .isDraft > build/release/is-draft.txt; then
+            if [ "$(cat build/release/is-draft.txt)" != "true" ]; then
+              echo "Release $TAG is already published; build passed, publication skipped." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            # Recover an interrupted draft upload. Published releases are never overwritten.
+            python .github/scripts/release.py prepare --tag "$TAG" --check-git
+            gh release upload "$TAG" "$JAR" "$JAR.sha256" --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --title "Lattice $VERSION" \
+              --notes-file build/release/notes.md --prerelease=false --draft=false
+          else
+            python .github/scripts/release.py prepare --tag "$TAG" --check-git
+            gh release create "$TAG" "$JAR" "$JAR.sha256" --target "$GITHUB_SHA" \
+              --title "Lattice $VERSION" --notes-file build/release/notes.md
           fi
-          cat release-notes.md
-
-      - name: Build
-        run: |
-          chmod +x gradlew
-          ./gradlew build -Pmod_version="$VERSION" --no-daemon
-          JAR="build/libs/ae2lattice-1.20.1-$VERSION.jar"
-          test -f "$JAR"
-          echo "JAR=$JAR" >> "$GITHUB_ENV"
-
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$JAR" --title "Lattice $VERSION" --notes-file release-notes.md
-
-      - name: Modrinth
-        env:
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-        run: ./gradlew modrinth -Pmod_version="$VERSION" --no-daemon
-
-      - name: CurseForge
-        env:
-          CF_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-        run: |
-          jq -n --arg notes "$(cat release-notes.md)" --arg name "Lattice $VERSION" --argjson gv "$CF_GAME_VERSIONS" '{
-            changelog: $notes, changelogType: "markdown", displayName: $name, releaseType: "release",
-            gameVersions: $gv,
-            relations: { projects: [
-              { slug: "applied-energistics-2", type: "requiredDependency" },
-              { slug: "emi", type: "optionalDependency" } ] }
-          }' > cf-meta.json
-          code=$(curl -s -o cf-response.txt -w '%{http_code}' \
-            -H "X-Api-Token: $CF_TOKEN" \
-            -F "metadata=<cf-meta.json" -F "file=@$JAR" \
-            "https://minecraft.curseforge.com/api/projects/$CF_PROJECT_ID/upload-file")
-          cat cf-response.txt; echo
-          test "$code" = "200"
+          echo "Published https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

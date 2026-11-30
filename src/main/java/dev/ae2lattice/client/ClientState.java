@@ -23,7 +23,7 @@ public final class ClientState {
         long now = Util.getMillis();
         receivedSinceSubscribe = true;
         lastEmptyReason = data.hasJob ? 0 : data.emptyReason;
-        lastFinished = data.hasJob ? null : data.finished;
+        lastFinished = data.hasJob ? null : dev.ae2lattice.ProviderFilter.withoutProviders(data.finished);
         boolean refit = MODEL.apply(data, now);
         log(data.hasJob ? "receiving job data (" + MODEL.patterns.size() + " patterns, " + MODEL.nodes.size() + " nodes)"
                 : "server reports " + (data.emptyReason == SnapshotData.EMPTY_NO_CPU ? "no CPU selected" : "no job on this CPU"));
@@ -72,6 +72,7 @@ public final class ClientState {
     }
 
     public static void reset() {
+        ClientFeatures.reset();
         subscribed = false;
         receivedSinceSubscribe = false;
         MODEL.clear();

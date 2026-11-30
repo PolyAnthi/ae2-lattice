@@ -1,12 +1,16 @@
 package dev.ae2lattice.client;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -21,6 +25,7 @@ import dev.ae2lattice.net.SnapshotData.PatternState;
 /** Client-side graph of the running job: one node per pattern (step), plus leaf nodes for raw materials. */
 public final class TreeModel {
     public static final int NODE_W = 120, NODE_H = 30, CHIP_H = 12, COL_W = 185, ROW_H = 56;
+    public static final int OUTPUT_ROW_H = 24;
 
     public enum Status { DONE, AVAILABLE, SCHEDULED, QUEUED, CRAFTING, STALLED }
 
@@ -31,6 +36,8 @@ public final class TreeModel {
         int rank = -1;
         public final List<Edge> in = new ArrayList<>();
         public final List<Edge> out = new ArrayList<>();
+        /** Secondary outputs actually connected to consumers (or requested as the job output). */
+        public final List<GenericStack> secondaryOutputs = new ArrayList<>();
         public long pulseUntil;
         public boolean critical;
 
@@ -41,6 +48,22 @@ public final class TreeModel {
 
         public boolean isLeaf() {
             return patternId < 0;
+        }
+
+        public int height() {
+            return NODE_H + secondaryOutputs.size() * OUTPUT_ROW_H;
+        }
+
+        int outputTop(AEKey output) {
+            for (int i = 0; i < secondaryOutputs.size(); i++) {
+                if (secondaryOutputs.get(i).what().equals(output)) return NODE_H + i * OUTPUT_ROW_H;
+            }
+            return 0;
+        }
+
+        AEKey outputAt(double localY) {
+            int row = (int) Math.floor((localY - NODE_H) / OUTPUT_ROW_H);
+            return row >= 0 && row < secondaryOutputs.size() ? secondaryOutputs.get(row).what() : key;
         }
     }
 
@@ -75,6 +98,9 @@ public final class TreeModel {
     @Nullable
     public Node root;
     public float minX, minY, maxX, maxY;
+    @Nullable
+    private Node focusedNode;
+    private final Set<Node> focusedBranch = Collections.newSetFromMap(new IdentityHashMap<>());
 
     void clear() {
         hasJob = false;
@@ -87,6 +113,8 @@ public final class TreeModel {
         byPattern.clear();
         edges.clear();
         root = null;
+        focusedNode = null;
+        focusedBranch.clear();
     }
 
     /** @return true if this is a new job (camera should re-fit) */
@@ -111,7 +139,7 @@ public final class TreeModel {
             layoutChanged = true;
         }
         states.clear();
-        for (var s : d.states) states.put(s.id(), s);
+        for (var s : d.states) states.put(s.id(), dev.ae2lattice.ProviderFilter.withoutProviders(s));
         keys.clear();
         for (var k : d.keys) keys.put(k.key(), k);
         return newJob;
@@ -143,7 +171,7 @@ public final class TreeModel {
         for (var p : patterns.values()) {
             var to = byPattern.get(p.id());
             if (to == null) continue;
-            Map<Node, Edge> merged = new IdentityHashMap<>();
+            Map<AEKey, Edge> merged = new LinkedHashMap<>();
             for (GenericStack in : p.inputs()) {
                 Node from = producer.get(in.what());
                 if (from == null || from == to) {
@@ -153,16 +181,28 @@ public final class TreeModel {
                         return leaf;
                     });
                 }
-                var existing = merged.get(from);
-                if (existing != null && existing.key.equals(in.what())) {
+                var existing = merged.get(in.what());
+                if (existing != null) {
                     existing.perRun += in.amount();
                     continue;
                 }
                 var e = new Edge(from, to, in.what(), in.amount());
-                merged.put(from, e);
+                merged.put(in.what(), e);
                 edges.add(e);
                 from.out.add(e);
                 to.in.add(e);
+            }
+        }
+
+        // A job started before tracking was installed may have outputs with no recoverable recipe.
+        // Keep those visible as item totals instead of inventing a producing pattern.
+        if (last != null) for (var key : last.keys) {
+            if (key.active() > 0 && !producer.containsKey(key.key())) {
+                leaves.computeIfAbsent(key.key(), k -> {
+                    var leaf = new Node(k, -1);
+                    nodes.add(leaf);
+                    return leaf;
+                });
             }
         }
 
@@ -170,27 +210,81 @@ public final class TreeModel {
         if (last != null && last.finalOutput != null) {
             root = producer.get(last.finalOutput.what());
             if (root == null) {
-                root = new Node(last.finalOutput.what(), -1);
-                nodes.add(root);
+                root = leaves.computeIfAbsent(last.finalOutput.what(), k -> {
+                    var leaf = new Node(k, -1);
+                    nodes.add(leaf);
+                    return leaf;
+                });
             }
         }
+        for (var n : byPattern.values()) {
+            Set<AEKey> used = new LinkedHashSet<>();
+            for (var edge : n.out) used.add(edge.key);
+            if (n == root && last != null && last.finalOutput != null) used.add(last.finalOutput.what());
+            var outputs = new LinkedHashMap<AEKey, Long>();
+            for (var output : patterns.get(n.patternId).outputs()) {
+                if (!output.what().equals(n.key) && used.contains(output.what())) {
+                    outputs.merge(output.what(), output.amount(), Long::sum);
+                }
+            }
+            outputs.forEach((key, amount) -> n.secondaryOutputs.add(new GenericStack(key, amount)));
+        }
         layout();
+        // Snapshots replace node objects, but pattern IDs (and raw-material keys) identify the same step.
+        if (focusedNode != null) {
+            focusedNode = focusedNode.isLeaf() ? leaves.get(focusedNode.key) : byPattern.get(focusedNode.patternId);
+        }
+        rebuildFocus();
+    }
+
+    @Nullable
+    public Node focusedNode() {
+        return focusedNode;
+    }
+
+    /** Select a step and its complete upstream branch; null restores the full graph. */
+    boolean focus(@Nullable Node node) {
+        if (node == focusedNode || (node != null && !nodes.contains(node))) return false;
+        focusedNode = node;
+        rebuildFocus();
+        return true;
+    }
+
+    private void rebuildFocus() {
+        focusedBranch.clear();
+        if (focusedNode == null) return;
+        var pending = new ArrayDeque<Node>();
+        focusedBranch.add(focusedNode);
+        pending.add(focusedNode);
+        while (!pending.isEmpty()) {
+            for (var edge : pending.remove().in) {
+                if (focusedBranch.add(edge.from)) pending.add(edge.from);
+            }
+        }
+    }
+
+    boolean visible(Node node) {
+        return focusedNode == null || focusedBranch.contains(node);
+    }
+
+    boolean visible(Edge edge) {
+        return visible(edge.from) && visible(edge.to);
+    }
+
+    /** Hit testing uses exactly the cards that are drawn, excluding their separate machine chips. */
+    @Nullable
+    Node nodeAt(double x, double y) {
+        for (var node : nodes) {
+            if (!visible(node)) continue;
+            int nx = Math.round(node.x), ny = Math.round(node.y);
+            if (x >= nx && x < nx + NODE_W && y >= ny && y < ny + node.height()) return node;
+        }
+        return null;
     }
 
     private void layout() {
         if (nodes.isEmpty()) return;
-        for (var n : nodes) n.rank = -1;
-        int cap = nodes.size() + 1;
-        if (root != null) root.rank = 0;
-        relax(cap);
-        // nodes that don't lead to the root (byproducts etc.): seed them next to their consumers or at rank 1
-        for (var n : nodes) {
-            if (n.rank < 0 && n.out.stream().noneMatch(e -> e.to.rank >= 0)) {
-                n.rank = 1;
-            }
-        }
-        relax(cap);
-        for (var n : nodes) if (n.rank < 0) n.rank = 1;
+        assignRanks();
 
         int maxRank = nodes.stream().mapToInt(n -> n.rank).max().orElse(0);
         Map<Integer, List<Node>> byRank = new HashMap<>();
@@ -219,7 +313,7 @@ public final class TreeModel {
             float shift = 0;
             for (int i = 0; i < ds.size(); i++) {
                 ys[i] = Math.max(ds.get(i).d, prev + ROW_H);
-                prev = ys[i];
+                prev = ys[i] + ds.get(i).n.height() - NODE_H;
                 shift += ds.get(i).d - ys[i];
             }
             if (!ds.isEmpty()) shift /= ds.size();
@@ -236,22 +330,86 @@ public final class TreeModel {
             minX = Math.min(minX, n.x);
             minY = Math.min(minY, n.y);
             maxX = Math.max(maxX, n.x + NODE_W);
-            maxY = Math.max(maxY, n.y + NODE_H + CHIP_H);
+            maxY = Math.max(maxY, n.y + n.height() + CHIP_H);
         }
     }
 
-    private void relax(int cap) {
-        boolean changed = true;
-        int guard = 0;
-        while (changed && guard++ < cap) {
-            changed = false;
-            for (var e : edges) {
-                if (e.to.rank >= 0 && e.from.rank < e.to.rank + 1 && e.to.rank + 1 <= cap) {
-                    e.from.rank = e.to.rank + 1;
-                    changed = true;
+    /**
+     * Recycled ingredients/byproducts can make the inferred recipe graph cyclic. Rank its strongly connected
+     * components instead of repeatedly increasing the ranks around each loop: that used to leave enormous
+     * empty gaps between cards. Cards in a loop share a column; every recipe and edge remains visible.
+     */
+    private void assignRanks() {
+        // Iterative postorder and reverse traversal (Kosaraju) also handle very deep crafting graphs.
+        Set<Node> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        var finished = new ArrayList<Node>();
+        record Visit(Node node, boolean exiting) {}
+        var visits = new ArrayDeque<Visit>();
+        for (var start : nodes) {
+            if (visited.contains(start)) continue;
+            visits.push(new Visit(start, false));
+            while (!visits.isEmpty()) {
+                var visit = visits.pop();
+                var node = visit.node();
+                if (visit.exiting()) {
+                    finished.add(node);
+                } else if (visited.add(node)) {
+                    visits.push(new Visit(node, true));
+                    for (var edge : node.out) {
+                        if (!visited.contains(edge.to)) visits.push(new Visit(edge.to, false));
+                    }
                 }
             }
         }
+
+        var groups = new ArrayList<RankGroup>();
+        Map<Node, RankGroup> membership = new IdentityHashMap<>();
+        var pending = new ArrayDeque<Node>();
+        for (int i = finished.size() - 1; i >= 0; i--) {
+            var start = finished.get(i);
+            if (membership.containsKey(start)) continue;
+            var group = new RankGroup();
+            groups.add(group);
+            membership.put(start, group);
+            pending.push(start);
+            while (!pending.isEmpty()) {
+                var node = pending.pop();
+                group.nodes.add(node);
+                for (var edge : node.in) {
+                    if (membership.putIfAbsent(edge.from, group) == null) pending.push(edge.from);
+                }
+            }
+        }
+
+        // The component graph is acyclic. Work from consumers towards their suppliers, once per edge.
+        for (var edge : edges) {
+            var supplier = membership.get(edge.from);
+            var consumer = membership.get(edge.to);
+            if (supplier != consumer && supplier.consumers.add(consumer)) consumer.suppliers.add(supplier);
+        }
+        var ready = new ArrayDeque<RankGroup>();
+        for (var group : groups) {
+            group.remainingConsumers = group.consumers.size();
+            if (group.remainingConsumers == 0) {
+                group.rank = group == membership.get(root) ? 0 : 1;
+                ready.add(group);
+            }
+        }
+        while (!ready.isEmpty()) {
+            var consumer = ready.remove();
+            for (var node : consumer.nodes) node.rank = consumer.rank;
+            for (var supplier : consumer.suppliers) {
+                supplier.rank = Math.max(supplier.rank, consumer.rank + 1);
+                if (--supplier.remainingConsumers == 0) ready.add(supplier);
+            }
+        }
+    }
+
+    private static final class RankGroup {
+        final List<Node> nodes = new ArrayList<>();
+        final Set<RankGroup> consumers = new LinkedHashSet<>();
+        final List<RankGroup> suppliers = new ArrayList<>();
+        int remainingConsumers, rank;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -269,7 +427,7 @@ public final class TreeModel {
         var s = states.get(n.patternId);
         if (hasProblem(s)) return Status.STALLED;
         if (s != null && s.inMachines() > 0 && isQueued(s)) return Status.QUEUED;
-        if ((s != null && s.inMachines() > 0) || (ks != null && ks.active() > 0)) return Status.CRAFTING;
+        if (s != null && s.inMachines() != 0) return Status.CRAFTING;
         if (s != null && s.remainingRuns() > 0) return Status.SCHEDULED;
         if (ks != null && ks.stored() > 0) return Status.AVAILABLE;
         return Status.DONE;
@@ -280,15 +438,78 @@ public final class TreeModel {
         return n.isLeaf() ? null : states.get(n.patternId);
     }
 
+    /** Recipe-specific count from the server, or -1 if its pre-tracking history is unavailable. */
+    public long inMachines(Node n) {
+        if (n.isLeaf()) {
+            var ks = keys.get(n.key);
+            return ks == null ? 0 : ks.active();
+        }
+        var s = state(n);
+        return s == null ? 0 : s.inMachines();
+    }
+
+    /** Output units still to dispatch for this recipe; leaves use the CPU's item totals. */
+    public long pendingOutput(Node n) {
+        if (n.isLeaf()) {
+            var ks = keys.get(n.key);
+            return ks == null ? 0 : ks.pending();
+        }
+        var pattern = patterns.get(n.patternId);
+        var s = state(n);
+        if (pattern == null || s == null) return 0;
+        // Multiple recipes can produce the same item, so its CPU-wide pending count is not this step's.
+        long perRun = 0;
+        for (var output : pattern.outputs()) {
+            if (n.key.equals(output.what())) perRun += output.amount();
+        }
+        return perRun * s.remainingRuns();
+    }
+
     public long remainingNeed(Edge e) {
         var s = state(e.to);
         return s == null ? 0 : e.perRun * s.remainingRuns();
     }
 
+    /** Missing encoded inputs for ONE dispatch, compared with this CPU's ready inventory.
+     * null means the snapshot lacks the input/count information; in-flight stock is not ready stock. */
+    @Nullable
+    public List<GenericStack> missingInputs(Node n) {
+        var pattern = patterns.get(n.patternId);
+        var step = state(n);
+        if (pattern == null || step == null || step.remainingRuns() <= 0) return null;
+        var required = new LinkedHashMap<AEKey, Long>();
+        try {
+            for (var input : pattern.inputs()) {
+                if (input.amount() <= 0) return null;
+                required.merge(input.what(), input.amount(), Math::addExact);
+            }
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+        var missing = new ArrayList<GenericStack>();
+        for (var input : required.entrySet()) {
+            var stock = keys.get(input.getKey());
+            if (stock == null) return null;
+            long shortfall = input.getValue() - Math.max(0, stock.stored());
+            if (shortfall > 0) missing.add(new GenericStack(input.getKey(), shortfall));
+        }
+        return missing;
+    }
+
+    /** The display can omit provider entries, but retain the raw snapshot to explain an empty chip. */
+    public boolean onlyProvidersReported(Node n) {
+        var shown = state(n);
+        if (last == null || shown == null || !shown.machines().isEmpty()) return false;
+        for (var received : last.states) {
+            if (received.id() == n.patternId) return !received.machines().isEmpty();
+        }
+        return false;
+    }
+
     /** An edge is "live" while the consuming step still has work scheduled or out in machines. */
     public boolean edgeLive(Edge e) {
         var s = state(e.to);
-        return s != null && (s.remainingRuns() > 0 || s.inMachines() > 0);
+        return s != null && (s.remainingRuns() > 0 || s.inMachines() != 0);
     }
 
     /** For raw materials: does a step that uses it still have runs AE2 hasn't handed out yet? */
@@ -304,7 +525,7 @@ public final class TreeModel {
     public boolean consumersStillWorking(Node leaf) {
         for (var e : leaf.out) {
             var s = state(e.to);
-            if (s != null && s.inMachines() > 0) return true;
+            if (s != null && s.inMachines() != 0) return true;
         }
         return false;
     }
@@ -325,7 +546,7 @@ public final class TreeModel {
 
     /** A step has a problem only if one of its machines says so AND the step still has work. */
     public boolean hasProblem(@Nullable PatternState s) {
-        return s != null && (s.inMachines() > 0 || s.remainingRuns() > 0) && s.problem() != null;
+        return s != null && (s.inMachines() != 0 || s.remainingRuns() > 0) && s.problem() != null;
     }
 
     public boolean anyProblem() {

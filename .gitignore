@@ -32,3 +32,6 @@ publish.log
 release-notes.md
 cf-meta.json
 cf-response.txt
+
+# Python release validation
+__pycache__/

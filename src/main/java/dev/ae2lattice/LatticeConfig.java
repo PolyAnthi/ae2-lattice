@@ -4,15 +4,27 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class LatticeConfig {
     public enum DefaultView { REMEMBER, GRID, TREE }
+    public enum Theme {
+        CLASSIC("Classic"), DRACULA("Dracula"), NORD("Nord");
+
+        private final String label;
+
+        Theme(String label) { this.label = label; }
+        public String label() { return label; }
+        public Theme next() { return values()[(ordinal() + 1) % values().length]; }
+    }
 
     public static final ForgeConfigSpec CLIENT_SPEC;
     public static final ForgeConfigSpec.EnumValue<DefaultView> DEFAULT_VIEW;
+    public static final ForgeConfigSpec.EnumValue<Theme> THEME;
     public static final ForgeConfigSpec.BooleanValue LAST_VIEW_TREE;
     public static final ForgeConfigSpec.BooleanValue ANIMATIONS;
+    public static final ForgeConfigSpec.BooleanValue SIMPLIFY_ZOOMED_OUT;
     public static final ForgeConfigSpec.BooleanValue CELEBRATE;
     public static final ForgeConfigSpec.BooleanValue CELEBRATE_SOUND;
     public static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
     public static final ForgeConfigSpec.BooleanValue CLOSE_ON_HIGHLIGHT;
+    public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
 
     public static final ForgeConfigSpec SERVER_SPEC;
     public static final ForgeConfigSpec.IntValue UPDATE_INTERVAL_TICKS;
@@ -20,6 +32,9 @@ public final class LatticeConfig {
     static {
         var c = new ForgeConfigSpec.Builder();
         c.push("view");
+        THEME = c.comment("Crafting tree colours: CLASSIC (light), DRACULA (purple/dark), NORD (blue/dark).",
+                        "Change in the tree toolbar or press T. Saved locally; no server update needed.")
+                .defineEnum("theme", Theme.CLASSIC);
         DEFAULT_VIEW = c.comment("Which view the Crafting Status screen opens in.",
                         "REMEMBER = whatever you used last, GRID = always AE2's grid, TREE = always the Lattice tree.")
                 .defineEnum("defaultView", DefaultView.REMEMBER);
@@ -27,6 +42,9 @@ public final class LatticeConfig {
                 .define("lastViewWasTree", true);
         ANIMATIONS = c.comment("Show items travelling between steps.")
                 .define("animations", true);
+        SIMPLIFY_ZOOMED_OUT = c.comment("Hide tiny graph labels and dense background dots when zoomed far out.",
+                        "Text uses actual screen pixels including GUI scale. Full hover details remain available.")
+                .define("simplifyZoomedOut", true);
         CELEBRATE = c.comment("Short celebration (spinning item + confetti) when a job finishes while you watch.")
                 .define("celebrate", true);
         CELEBRATE_SOUND = c.comment("Play a sound with the celebration.")
@@ -38,6 +56,12 @@ public final class LatticeConfig {
         CLOSE_ON_HIGHLIGHT = c.comment("Close the screen when you click a machine so you can see the highlight.",
                         "Shift-click always keeps the screen open.")
                 .define("closeScreen", true);
+        c.pop();
+        c.push("updates");
+        UPDATE_NOTICE = c.comment("Check this fork's published GitHub releases when joining a multiplayer server.",
+                        "Show a clickable update notice once per newer version per game launch. Checks are cached for 2 hours.",
+                        "Only fetches release metadata; does not enable automatic installation or require a server update.")
+                .define("notifyOnJoin", true);
         c.pop();
         CLIENT_SPEC = c.build();
 
@@ -60,6 +84,11 @@ public final class LatticeConfig {
             LAST_VIEW_TREE.set(tree);
             LAST_VIEW_TREE.save();
         }
+    }
+
+    public static void cycleTheme() {
+        THEME.set(THEME.get().next());
+        THEME.save();
     }
 
     private LatticeConfig() {}

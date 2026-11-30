@@ -12,26 +12,113 @@ connects, which machine is working on it, and what that machine is actually doin
 
 - **Tree view** on AE2's Crafting Status screen - toggle with the **Tree** button, back with **Grid** (or `G`).
   Remembers which view you used last (configurable).
+- **Client themes**: Classic (light), Dracula, and Nord. Click the theme name in the tree toolbar
+  or press `T` to cycle; the choice is saved locally. Status text uses colours chosen for its background,
+  including darker amber for "to do" on Classic. Lattice text/surface pairs are checked for at least 4.5:1
+  contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
+  their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **Efficient tree rendering**: batch graph/background draws and skip off-screen cards, connections and
+  item animations, including tall byproduct cards. At far zoom, hide tiny labels and dense dots while
+  retaining icons, status colours and full hovers. Text visibility accounts for Minecraft's GUI scale.
+  Disable `view.simplifyZoomedOut` in the client config to keep labels and dots at every zoom.
+- **CPU storage warnings**: AE2's `Can't Store Contents!` state takes priority over the last-job summary
+  and completion animation. A job can have ended while the CPU still cannot return its remaining items or
+  fluids to ME storage. Open **Grid** to inspect those contents. This uses AE2's existing client sync and
+  works with older Lattice servers; it does not change crafting or storage behavior.
+- **Used byproducts** appear as extra output rows on the same recipe card when another step uses them
+  (or the job requests that output). Each ingredient has its own connection, including chlorine and hydrogen
+  from the same recipe. Secondary rows show encoded amounts per craft; the machine and primary-output
+  progress remain shared by the recipe. Unused byproducts stay in the full pattern hover. Client update only.
+- **Waiting ingredients**: a to-do card without a reported machine shows `Waiting on N ingredients`
+  when the next encoded craft lacks inputs in the CPU. This counts distinct ingredient types, including
+  fluids; hover for exact shortfalls. In-flight items and stock elsewhere are not ready in this CPU.
+  Hold Shift in the hover for counting details and to distinguish an empty server machine list from
+  provider entries hidden by the client.
+  If the encoded inputs are ready, it says `Machine not reported` instead of guessing why dispatch has
+  not happened. Reported machines retain their current-recipe hover. This only needs a client update.
+- **Hover a recipe card** to see its encoded pattern's inputs and outputs, including item/fluid icons,
+  per-craft quantities, and byproducts. Progress counts share one line; hold **Shift** for diagnostics
+  and keyboard shortcuts. Problems and waiting reasons stay visible normally. This only needs a client update.
+- **Focus a recipe**: click its card to highlight it and show only that step and its upstream ingredients
+  and recipes. Click another visible card to change focus, or the background to show the full tree again.
+  Dragging still pans; **Fit** (`F`) frames the visible branch. Focus stays selected during live updates
+  and resets when you switch jobs/CPUs. This only needs a client update.
 - **Machine chips**: the real machine for each step (with its icon and anvil name), and its real status:
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full
   - AE2 Molecular Assemblers: crafting progress, no power
-  - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine
-- **Hover a machine** to see its slots and tanks, and the recipe it's running (drawn by EMI if installed).
+  - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.
+    A fully resolved route to one controller shows its destination before the recipe starts, including
+    a dedicated EBF subnet with several input buses/hatches. Multiple destinations still need recipe evidence.
+  - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
+    their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
+    unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
+- **Hover a machine** to see its status and the recipe it's running (drawn by EMI if installed).
+  Hold **Shift** to add slots, tanks, coordinates, distance and dimension.
+  Recipe progress animations in Lattice's hover follow the hovered machine's latest server-reported
+  progress, including pauses and actual overclocked durations. EMI, LDLib, and ModularUI progress widgets
+  are supported; ordinary recipe browsing keeps its demonstration animations. Missing progress does not
+  animate. This only needs a client update and works with existing Lattice servers.
 - **Click a machine** to highlight it in the world (through walls).
+- **Choose a machine**: click a chip's `+N`, or right-click any machine chip, to inspect the associated
+  machines and highlight a specific one. Shift-click keeps the screen open. Shift-hover shows distance and
+  dimension; distances are only calculated within the same dimension. Pattern providers are excluded
+  from machine lists and counts, including entries received from older servers. The client keeps the
+  original snapshot for explaining missing destinations; it cannot restore machine data absent from it.
+- **Ingredient shortcuts**: hover a recipe card, raw-resource row, or connection and press `R` for EMI
+  recipes or `U` for uses. Hovering a connection shows its exact per-craft amount and remaining dispatch
+  requirement at normal UI size, independent of graph zoom. EMI remains optional.
+- **Copy a pattern**: right-click a recipe card and choose **Copy pattern**, or press `Ctrl+C` while
+  hovering it. The clipboard includes exact item/fluid inputs, outputs, quantities and byproducts per craft,
+  with Minecraft colour/style codes removed. Copied raw-resource totals also use plain text.
+- **Raw resources**: **Raw** in the header expands the full requested job amount from scratch; a recipe's
+  right-click menu expands one run of that exact pattern. Stored intermediates are still looked up in the
+  network's encoded patterns. A resource is raw only when there is no pattern that can produce more of it
+  than it consumes. Calculations use encoded batch sizes, reuse available byproducts, account for explicitly
+  returned tools and show surplus separately. They describe one encoded route, not a minimum-cost optimiser:
+  alternate patterns/substitutable inputs can change totals, and returned containers may allow cheaper
+  staged crafting than a whole batch. Known job patterns are preferred; other intermediates use a resolvable
+  network pattern and the encoded ingredient. Unresolvable loops or calculation limits show an explanation
+  instead of incomplete totals. The result can be scrolled, refreshed and copied.
+- **Suspend / Resume** stops or restarts new ingredient dispatches for the selected job. Machines already
+  running finish normally and the CPU continues accepting their outputs. Suspension persists with Lattice's
+  tracking data; new jobs start unsuspended.
+- The chooser, clipboard, distance, connection tooltips and EMI shortcuts need only a client update.
+  **Raw resources and Suspend/Resume need the optional server update too**. They use separate capability
+  channels; older clients/servers can still join independently, with protocol 9 unchanged. On older servers
+  Raw explains that the capability is unavailable, and Suspend/Resume is hidden.
 - **Problems in red** only when a machine itself reports one - nothing is estimated.
 - **Shared machines and CPUs handled correctly**: only the step/CPU actually being served shows as working.
+  Shared-subnet destinations count toward a recipe's machine list only after their running recipe matches
+  its consumed inputs and primary output, including fluid inputs and batch ratios. Unconfirmed destinations
+  stay hidden; confirmed machines remain associated while idle or busy with another recipe. The server can
+  reuse an association observed by another active CPU on the same network, but only for the same encoded
+  pattern and a destination already present in the viewed pattern's routes. It does not copy another job's
+  counts or current-work attribution. Busy machines retain their actual recipe hover.
+  The `+N` label counts additional associated machines, not every storage-bus destination on the subnet.
+  This correction requires updating the server and also works with older Lattice clients.
 - **Item animations** along the lines when AE2 sends ingredients to a machine.
 - **Job finished**: a short celebration and a summary (time, steps, machines used).
 - AE2-style CPU list with the same tooltips.
 
 ![Machine panel](docs/machine-panel.png)
 
-## Read-only
+## Crafting controls and tracking
 
-Lattice never changes anything: no items are created, moved or removed, and no machine is touched. It only
-observes what AE2 is doing and reads machine state. The only action button is **Cancel**, which is AE2's own cancel.
+Lattice observes AE2 and reads machine state. Resource breakdowns never submit crafts or extract items.
+**Cancel** uses AE2's own cancellation; **Suspend/Resume** gates new dispatches without modifying AE2's
+tasks, item inventory, or return accounting. It saves its own recipe tracking and suspension metadata
+alongside the crafting CPU's saved data. Older Lattice builds ignore the suspension field and resume normal
+dispatching when loading that world.
+
+Recipe cards count outstanding outputs separately for each pattern. AE2 does not identify which recipe or
+machine returned an item, so identical outputs are credited to the earliest outstanding dispatch for that
+item. These counts describe outstanding work, not proof of which physical machine finished first.
+If a job was already running before this tracking was installed, missing recipe history is shown as
+**unknown** until those untracked outputs return; item-only nodes still show AE2's combined item totals.
+The server and clients can be updated independently. Updating both gives the corrected counts in both
+cards and tooltips. Clients without Lattice can still join.
 
 ## Requirements
 
@@ -41,13 +128,110 @@ observes what AE2 is doing and reads machine state. The only action button is **
 
 ## Install
 
-Put the jar in the `mods` folder of **the server and every client**. Versions must match - a mismatch is
-reported when joining. In singleplayer, just install it on the client.
+Put the jar in the **server's** `mods` folder. Installing Lattice on clients is **optional**:
+
+- Clients with Lattice can use the tree view and receive live crafting and machine data from the server.
+- Clients without Lattice can join normally and use AE2's standard crafting status screen.
+- A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
+  to receive data.
+
+Version `1.0.5` and earlier builds from this fork (`1.0.4`, `1.0.3`, `1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
+share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
+servers. Features are enabled only when supported by the other side. Older clients retain their own
+tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
+Newer clients show **unknown** instead. Per-recipe counts with known history work on older clients too.
+Unrelated upstream builds using a different wire protocol are not covered by this compatibility guarantee.
+
+In singleplayer, just install it on the client. AE2 and the modpack's other required mods are still needed
+as usual.
 
 ## Config
 
-- `config/ae2lattice-client.toml`: default view, animations, celebration (+ sound), highlight duration
+- `config/ae2lattice-client.toml`: theme (`view.theme`: `CLASSIC`, `DRACULA`, `NORD`), default view,
+  animations, celebration (+ sound), highlight duration, and `view.simplifyZoomedOut` (default `true`).
+  Also includes `updates.notifyOnJoin` (default `true`) for client update notices.
+  These settings only require updating the client; existing configs default to Classic.
 - `<world>/serverconfig/ae2lattice-server.toml`: how often open tree views are updated
+- `config/ae2lattice-updates.toml`: optional automatic updates for this local installation (client or server).
+
+## Optional automatic updates
+
+Disabled by default. To enable, edit `config/ae2lattice-updates.toml` and restart:
+
+```toml
+[updates]
+enabled = true
+```
+
+Lattice checks [this fork's GitHub releases](https://github.com/PolyAnthi/ae2-lattice/releases) at startup and
+every two hours in the background, with a final check at shutdown limited to 20 seconds. It downloads only
+newer published stable releases with the exact
+`ae2lattice-1.20.1-VERSION.jar` asset, a GitHub SHA-256 digest and this fork's Forge/protocol-9 compatibility
+manifest. The release and compiled JAR must exist: ordinary branch pushes and source archives are not
+updates. The Release workflow builds and publishes the asset; builds from 1.0.4 onward
+include the required manifest. Clients and servers enable this setting independently.
+
+Verified updates are staged under `mods/.lattice-updates` without altering the running mod. When the process
+shuts down, a helper waits for the game/server JVM to exit, checks the old and new file hashes again, keeps
+the old JAR as a `.bak` there and replaces it atomically. This also handles Windows' loaded-JAR locks.
+The installed filename stays the same; its internal mod version changes on the next launch. No forced
+shutdown or automatic restart occurs. Offline/rate-limited checks, invalid downloads or unsafe replacement
+conditions leave the current JAR untouched. Check the game log and `mods/.lattice-updates/updater.log` for
+results. Allow shutdown to finish before restarting; process supervisors must allow the helper to finish.
+
+To roll back with the game/server stopped, replace the Lattice JAR with the desired `.bak` file and disable
+automatic updates. Other mods and world data are never replaced by the updater.
+
+## Client update notices
+
+When joining a multiplayer server, the client checks for a newer compatible published release and shows
+`[Lattice] Update available: CURRENT → NEW. [Download]` in chat. Click Download to open this fork's releases.
+The check runs in the background; each version is shown once per game launch, and reconnects reuse a
+two-hour cache. Offline checks are silent. Singleplayer does not trigger a join notice.
+
+Notices compare against published releases, not the server's installed version. They work with older
+servers or servers without Lattice and never force an update or enable auto-install. To disable notices,
+set `updates.notifyOnJoin = false` in `config/ae2lattice-client.toml`. Disable both this setting and automatic
+updates to stop Lattice's GitHub update checks entirely.
+
+## Publishing releases from this fork
+
+The workflows publish to **GitHub Releases only**, using the built-in `GITHUB_TOKEN`. No personal token,
+Modrinth token or CurseForge token is needed. The upstream publishing destinations have been removed.
+
+1. Enable GitHub Actions in `PolyAnthi/ae2-lattice` if the fork's Actions page prompts you to do so.
+   Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
+   to make the manual **Run workflow** button available.
+2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
+   `CHANGELOG.md`. Commit and push. This build is `1.0.5`; the next delivered fix should be `1.0.6`.
+3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
+   its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
+   Later main pushes with the same version still build/test, then skip publication successfully.
+   For the next release, bump `mod_version`, add the changelog entry and push to main again.
+
+You can also use **Actions → Release → Run workflow** and select a release branch, or tag the intended
+commit yourself and push that tag:
+
+```sh
+git tag -a v1.0.5 -m "Lattice 1.0.5"
+git push origin v1.0.5
+```
+
+All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility
+manifest, then publish the tested Linux-built JAR (also usable on Windows) and its `.sha256` file. Release
+notes come from that version's changelog section. A tag must match `mod_version`; when publishing a new
+release, an existing tag must point to the selected commit. Published releases are skipped and never
+overwritten: use a new patch version for a new JAR.
+An interrupted draft upload can be retried by rerunning the failed publish job.
+
+After **Release** succeeds, the JAR appears under [Releases](https://github.com/PolyAnthi/ae2-lattice/releases).
+Opted-in 1.0.4+ installations discover it on their next check; 1.0.5+ clients can also show the join notice.
+Older installations need a manual update once to gain these features. Ordinary **Build and test** runs
+provide test reports and downloadable Actions artifacts for testing, but do not publish an update.
+
+GitHub's [manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+explain the default-branch requirement. If publishing is blocked by repository/organization policy, allow
+the Release job its declared `contents: write` permission; no additional secret is required.
 
 ## Building
 
