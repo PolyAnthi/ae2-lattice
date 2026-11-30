@@ -198,7 +198,9 @@ public class UpdateTest {
     }
 
     private Path installed() throws IOException {
-        return Files.writeString(temp.newFolder("mods").toPath().resolve("lattice.jar"), "old mod");
+        // Match the canonical installation path used by AutoUpdater, including Windows TEMP aliases.
+        Path mods = temp.newFolder("mods").toPath().toRealPath();
+        return Files.writeString(mods.resolve("lattice.jar"), "old mod");
     }
 
     static byte[] jar(String version, String protocol, String minecraft) throws IOException {

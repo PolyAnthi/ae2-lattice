@@ -15,7 +15,8 @@ public class UpdateInstallerProcessTest {
 
     @Test
     public void helperRunsWithoutForgeAndWaitsForParentBeforeReplacingJar() throws Exception {
-        Path mods = temp.newFolder("mods with spaces").toPath();
+        // Production passes canonical paths; Windows TEMP can contain an 8.3 alias such as RUNNER~1.
+        Path mods = temp.newFolder("mods with spaces").toPath().toRealPath();
         Path updates = Files.createDirectory(mods.resolve(".lattice-updates"));
         Path target = Files.writeString(mods.resolve("lattice.jar"), "old mod");
         Path staged = Files.writeString(updates.resolve("new.download"), "new mod");
