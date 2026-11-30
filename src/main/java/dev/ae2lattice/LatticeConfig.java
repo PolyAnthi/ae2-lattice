@@ -24,6 +24,7 @@ public final class LatticeConfig {
     public static final ForgeConfigSpec.BooleanValue CELEBRATE_SOUND;
     public static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
     public static final ForgeConfigSpec.BooleanValue CLOSE_ON_HIGHLIGHT;
+    public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
 
     public static final ForgeConfigSpec SERVER_SPEC;
     public static final ForgeConfigSpec.IntValue UPDATE_INTERVAL_TICKS;
@@ -55,6 +56,12 @@ public final class LatticeConfig {
         CLOSE_ON_HIGHLIGHT = c.comment("Close the screen when you click a machine so you can see the highlight.",
                         "Shift-click always keeps the screen open.")
                 .define("closeScreen", true);
+        c.pop();
+        c.push("updates");
+        UPDATE_NOTICE = c.comment("Check this fork's published GitHub releases when joining a multiplayer server.",
+                        "Show a clickable update notice once per newer version per game launch. Checks are cached for 2 hours.",
+                        "Only fetches release metadata; does not enable automatic installation or require a server update.")
+                .define("notifyOnJoin", true);
         c.pop();
         CLIENT_SPEC = c.build();
 

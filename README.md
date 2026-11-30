@@ -135,7 +135,7 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-Version `1.0.4` and earlier builds from this fork (`1.0.3`, `1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
+Version `1.0.5` and earlier builds from this fork (`1.0.4`, `1.0.3`, `1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
 share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -149,8 +149,8 @@ as usual.
 
 - `config/ae2lattice-client.toml`: theme (`view.theme`: `CLASSIC`, `DRACULA`, `NORD`), default view,
   animations, celebration (+ sound), highlight duration, and `view.simplifyZoomedOut` (default `true`).
-  These settings only require updating the client;
-  existing configs default to Classic.
+  Also includes `updates.notifyOnJoin` (default `true`) for client update notices.
+  These settings only require updating the client; existing configs default to Classic.
 - `<world>/serverconfig/ae2lattice-server.toml`: how often open tree views are updated
 - `config/ae2lattice-updates.toml`: optional automatic updates for this local installation (client or server).
 
@@ -164,7 +164,7 @@ enabled = true
 ```
 
 Lattice checks [this fork's GitHub releases](https://github.com/PolyAnthi/ae2-lattice/releases) at startup and
-every six hours in the background, with a final check at shutdown limited to 20 seconds. It downloads only
+every two hours in the background, with a final check at shutdown limited to 20 seconds. It downloads only
 newer published stable releases with the exact
 `ae2lattice-1.20.1-VERSION.jar` asset, a GitHub SHA-256 digest and this fork's Forge/protocol-9 compatibility
 manifest. The release and compiled JAR must exist: ordinary branch pushes and source archives are not
@@ -181,6 +181,18 @@ results. Allow shutdown to finish before restarting; process supervisors must al
 
 To roll back with the game/server stopped, replace the Lattice JAR with the desired `.bak` file and disable
 automatic updates. Other mods and world data are never replaced by the updater.
+
+## Client update notices
+
+When joining a multiplayer server, the client checks for a newer compatible published release and shows
+`[Lattice] Update available: CURRENT → NEW. [Download]` in chat. Click Download to open this fork's releases.
+The check runs in the background; each version is shown once per game launch, and reconnects reuse a
+two-hour cache. Offline checks are silent. Singleplayer does not trigger a join notice.
+
+Notices compare against published releases, not the server's installed version. They work with older
+servers or servers without Lattice and never force an update or enable auto-install. To disable notices,
+set `updates.notifyOnJoin = false` in `config/ae2lattice-client.toml`. Disable both this setting and automatic
+updates to stop Lattice's GitHub update checks entirely.
 
 ## Building
 

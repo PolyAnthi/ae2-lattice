@@ -1,3 +1,14 @@
+## 1.0.5
+
+- Add a client chat notice with a download link when joining a multiplayer server with an older Lattice
+  version than this fork's latest compatible published release. Enabled by default; disable with
+  `updates.notifyOnJoin` in `config/ae2lattice-client.toml`. Checks run in the background, fetch metadata
+  only and cache results/failures for two hours. Show each newer version once per game launch and discard
+  responses from disconnected sessions. Works with older servers and servers without Lattice.
+- Check for opted-in automatic updates every two hours instead of six. Automatic installation remains
+  off by default and independent of client notices; startup and bounded shutdown checks remain.
+- Keep protocol 9, independent client/server updates and saved tracking compatibility unchanged.
+
 ## 1.0.4
 
 - Show a destination before its recipe starts when a fully resolved interface/storage-bus or tunnel route

@@ -8,6 +8,8 @@ public final class ClientInit {
         MinecraftForge.EVENT_BUS.register(TreeOverlay.class);
         MinecraftForge.EVENT_BUS.register(Highlighter.class);
         MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> ClientState.reset());
+        MinecraftForge.EVENT_BUS.addListener(ClientUpdateNotice::joined);
+        MinecraftForge.EVENT_BUS.addListener(ClientUpdateNotice::left);
         net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus().addListener(
                 (net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent e) ->
                         e.register(IconLine.class, IconLine.Client::new));
