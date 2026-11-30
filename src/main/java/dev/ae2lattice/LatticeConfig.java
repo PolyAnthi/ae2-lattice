@@ -59,7 +59,8 @@ public final class LatticeConfig {
         c.pop();
         c.push("updates");
         UPDATE_NOTICE = c.comment("Check this fork's published GitHub releases when joining a multiplayer server.",
-                        "Show a clickable update notice once per newer version per game launch. Checks are cached for 2 hours.",
+                        "Show client updates once per newer version and server updates once per server/version per game launch.",
+                        "Server versions come from Forge login metadata, including older Lattice servers. Checks are cached for 2 hours.",
                         "Only fetches release metadata; does not enable automatic installation or require a server update.")
                 .define("notifyOnJoin", true);
         c.pop();
