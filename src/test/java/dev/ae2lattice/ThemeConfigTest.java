@@ -27,6 +27,7 @@ public class ThemeConfigTest {
             assertEquals(LatticeConfig.DefaultView.GRID, LatticeConfig.DEFAULT_VIEW.get());
             assertFalse(LatticeConfig.LAST_VIEW_TREE.get());
             assertFalse(LatticeConfig.ANIMATIONS.get());
+            assertTrue(LatticeConfig.SIMPLIFY_ZOOMED_OUT.get());
         }
     }
 

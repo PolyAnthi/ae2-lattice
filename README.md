@@ -18,6 +18,10 @@ connects, which machine is working on it, and what that machine is actually doin
   contrast, including selected CPUs, machine chips, and tooltips. Item icons and embedded EMI recipes keep
   their original appearance.
 - **Every step as a card**: what's ready, in machine, queued and still to do - straight from AE2's own numbers.
+- **Efficient tree rendering**: batch graph/background draws and skip off-screen cards, connections and
+  item animations, including tall byproduct cards. At far zoom, hide tiny labels and dense dots while
+  retaining icons, status colours and full hovers. Text visibility accounts for Minecraft's GUI scale.
+  Disable `view.simplifyZoomedOut` in the client config to keep labels and dots at every zoom.
 - **CPU storage warnings**: AE2's `Can't Store Contents!` state takes priority over the last-job summary
   and completion animation. A job can have ended while the CPU still cannot return its remaining items or
   fluids to ME storage. Open **Grid** to inspect those contents. This uses AE2's existing client sync and
@@ -129,7 +133,7 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-Version `1.0.2` and earlier builds from this fork (`1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
+Version `1.0.3` and earlier builds from this fork (`1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
 share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -142,7 +146,8 @@ as usual.
 ## Config
 
 - `config/ae2lattice-client.toml`: theme (`view.theme`: `CLASSIC`, `DRACULA`, `NORD`), default view,
-  animations, celebration (+ sound), highlight duration. Themes only require updating the client;
+  animations, celebration (+ sound), highlight duration, and `view.simplifyZoomedOut` (default `true`).
+  These settings only require updating the client;
   existing configs default to Classic.
 - `<world>/serverconfig/ae2lattice-server.toml`: how often open tree views are updated
 

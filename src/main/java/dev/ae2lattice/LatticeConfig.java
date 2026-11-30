@@ -19,6 +19,7 @@ public final class LatticeConfig {
     public static final ForgeConfigSpec.EnumValue<Theme> THEME;
     public static final ForgeConfigSpec.BooleanValue LAST_VIEW_TREE;
     public static final ForgeConfigSpec.BooleanValue ANIMATIONS;
+    public static final ForgeConfigSpec.BooleanValue SIMPLIFY_ZOOMED_OUT;
     public static final ForgeConfigSpec.BooleanValue CELEBRATE;
     public static final ForgeConfigSpec.BooleanValue CELEBRATE_SOUND;
     public static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
@@ -40,6 +41,9 @@ public final class LatticeConfig {
                 .define("lastViewWasTree", true);
         ANIMATIONS = c.comment("Show items travelling between steps.")
                 .define("animations", true);
+        SIMPLIFY_ZOOMED_OUT = c.comment("Hide tiny graph labels and dense background dots when zoomed far out.",
+                        "Text uses actual screen pixels including GUI scale. Full hover details remain available.")
+                .define("simplifyZoomedOut", true);
         CELEBRATE = c.comment("Short celebration (spinning item + confetti) when a job finishes while you watch.")
                 .define("celebrate", true);
         CELEBRATE_SOUND = c.comment("Play a sound with the celebration.")

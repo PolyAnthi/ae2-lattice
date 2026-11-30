@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.jetbrains.annotations.Nullable;
 
 import appeng.api.client.AEKeyRendering;
+import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AmountFormat;
 import appeng.api.stacks.GenericStack;
@@ -488,9 +489,11 @@ public final class TreeOverlay {
         gx1 = px1 - 6;
         gy1 = py1 - 18;
         bevel(g, gx0 - 1, gy0 - 1, gx1 + 1, gy1 + 1, theme.fill(CANVAS), theme.border(), theme.bevel());
-        drawDots(g);
-
         if (needFit && model.hasJob && !model.nodes.isEmpty()) fit(model);
+        var view = TreeRenderView.of(camera, gx1 - gx0, gy1 - gy0,
+                mc.getWindow().getGuiScale(), LatticeConfig.SIMPLIFY_ZOOMED_OUT.get());
+        // Rendering optimisations adapted from aaronmahlke/ae2-lattice e078b0f (MIT).
+        g.drawManaged(() -> drawDots(g, view));
 
         List<Component> tooltip = null;
         hoverPanel = null;
@@ -530,7 +533,9 @@ public final class TreeOverlay {
                 centered(g, font, "This CPU isn't crafting anything right now.", ink(MUTED, CANVAS));
             }
         } else {
-            tooltip = drawGraph(g, font, model, mx, my, now);
+            var graphTooltip = new java.util.concurrent.atomic.AtomicReference<List<Component>>();
+            g.drawManaged(() -> graphTooltip.set(drawGraph(g, font, model, view, mx, my, now)));
+            tooltip = graphTooltip.get();
         }
         g.disableScissor();
 
@@ -597,7 +602,8 @@ public final class TreeOverlay {
         return t;
     }
 
-    private static List<Component> drawGraph(GuiGraphics g, Font font, TreeModel model, int mx, int my, long now) {
+    private static List<Component> drawGraph(GuiGraphics g, Font font, TreeModel model, TreeRenderView view,
+            int mx, int my, long now) {
         var pose = g.pose();
         double wmx = (mx - gx0) / camera.zoom + camera.x;
         double wmy = (my - gy0) / camera.zoom + camera.y;
@@ -608,34 +614,38 @@ public final class TreeOverlay {
         pose.translate(gx0 - camera.x * camera.zoom, gy0 - camera.y * camera.zoom, 0);
         pose.scale(camera.zoom, camera.zoom, 1);
 
-        // edges
-        for (var e : model.edges) if (model.visible(e)) drawEdge(g, font, model, e, now);
-
-        if (mouseInGraph && popup == Popup.NONE) {
-            Edge nearest = null;
-            double distance = 4.0 / camera.zoom;
-            for (var edge : model.edges) {
-                if (!model.visible(edge)) continue;
-                double d = TreeActions.distanceToPath(edgePath(edge), wmx, wmy);
-                if (d < distance) { nearest = edge; distance = d; }
+        // Cull using actual routed geometry, including byproduct ports and lanes outside the cards.
+        // Reuse each path for drawing and hover detection instead of rebuilding it twice per frame.
+        Edge nearest = null;
+        int[][] nearestPath = null;
+        double distance = 4.0 / camera.zoom;
+        for (var edge : model.edges) {
+            if (!model.visible(edge)) continue;
+            var path = edgePath(edge);
+            if (!view.pathVisible(path)) continue;
+            drawEdge(g, font, model, edge, path, view);
+            if (mouseInGraph && popup == Popup.NONE) {
+                double d = TreeActions.distanceToPath(path, wmx, wmy);
+                if (d < distance) { nearest = edge; nearestPath = path; distance = d; }
             }
-            if (nearest != null) {
-                hoveredKey = nearest.key;
-                tooltip = edgeTooltip(model, nearest);
-                var path = edgePath(nearest);
-                for (int i = 1; i < path.length; i++) line(g, path[i - 1][0], path[i - 1][1], path[i][0], path[i][1], ink(ACCENT, CANVAS));
+        }
+        if (nearest != null) {
+            hoveredKey = nearest.key;
+            tooltip = edgeTooltip(model, nearest);
+            for (int i = 1; i < nearestPath.length; i++) {
+                line(g, nearestPath[i - 1][0], nearestPath[i - 1][1], nearestPath[i][0], nearestPath[i][1], ink(ACCENT, CANVAS));
             }
         }
 
         // nodes
         for (var n : model.nodes) {
-            if (!model.visible(n)) continue;
-            var tt = drawNode(g, font, model, n, now, wmx, wmy, mouseInGraph);
+            if (!view.nodeVisible(model, n)) continue;
+            var tt = drawNode(g, font, model, n, view, now, wmx, wmy, mouseInGraph);
             if (tt != null) tooltip = tt;
         }
 
         // flyers
-        drawFlyers(g, model, now);
+        drawFlyers(g, model, view, now);
         pose.popPose();
         return tooltip;
     }
@@ -648,12 +658,11 @@ public final class TreeOverlay {
         return TreeActions.edgePath(e);
     }
 
-    private static void drawEdge(GuiGraphics g, Font font, TreeModel model, Edge e, long now) {
-        var p = edgePath(e);
+    private static void drawEdge(GuiGraphics g, Font font, TreeModel model, Edge e, int[][] p, TreeRenderView view) {
         long need = model.remainingNeed(e);
         int col = model.edgeLive(e) ? ink(MUTED, CANVAS) : theme.border();
         for (int i = 0; i < 3; i++) line(g, p[i][0], p[i][1], p[i + 1][0], p[i + 1][1], col);
-        if (need > 0) {
+        if (need > 0 && view.readable(0.55f)) {
             // label sits on this edge's own first segment, right after the source - never shared with another edge
             String s = e.key.formatAmount(need, AmountFormat.SLOT) + " needed";
             float scale = 0.55f;
@@ -670,9 +679,8 @@ public final class TreeOverlay {
     }
 
     @Nullable
-    private static List<Component> drawNode(GuiGraphics g, Font font, TreeModel model, Node n, long now,
+    private static List<Component> drawNode(GuiGraphics g, Font font, TreeModel model, Node n, TreeRenderView view, long now,
             double wmx, double wmy, boolean mouseInGraph) {
-        var mc = Minecraft.getInstance();
         var pose = g.pose();
         Status st = model.status(n);
         var s = model.state(n);
@@ -702,47 +710,51 @@ public final class TreeOverlay {
         if (n == model.root) g.fill(x - 2, y - 2, x + W + 2, y + H + 2, border);
         g.fill(x, y, x + W, y + H, bg);
 
-        AEKeyRendering.drawInGui(mc, g, x + 4, y + 7, n.key);
+        drawGraphKey(g, x + 4, y + 7, n.key);
 
-        String name = n.key.getDisplayName().getString();
-        name = font.plainSubstrByWidth(name, W - 26);
-        g.drawString(font, name, x + 23, y + 4, ink(st == Status.DONE ? MUTED : TEXT, surface), false);
-
-        List<Component> lines = new ArrayList<>(3);
-        if (n == model.root && model.last != null && model.last.finalOutput != null
-                && n.key.equals(model.last.finalOutput.what())) {
-            long total = model.last.finalOutput.amount();
-            lines.add(cardLine("Done " + fmt(n.key, total - model.last.remainingAmount) + "/" + fmt(n.key, total), TEXT, surface));
-        } else if (ks != null && ks.stored() > 0) {
-            lines.add(cardLine(fmt(n.key, ks.stored()) + " ready", TEXT, surface));
+        if (view.readable(1f)) {
+            String name = n.key.getDisplayName().getString();
+            name = font.plainSubstrByWidth(name, W - 26);
+            g.drawString(font, name, x + 23, y + 4, ink(st == Status.DONE ? MUTED : TEXT, surface), false);
         }
+
         long inMachines = model.inMachines(n);
         var problem = model.hasProblem(s) ? s.problem() : null;
-        if (problem != null) lines.add(cardLine(problemText(problem), ERROR, surface));
-        else if (inMachines < 0) lines.add(cardLine("In machine: unknown", WARNING, surface));
-        else if (inMachines > 0 && st == Status.QUEUED) lines.add(cardLine(fmt(n.key, inMachines) + " queued", WARNING, surface));
-        else if (inMachines > 0) lines.add(cardLine(fmt(n.key, inMachines) + " in machine", SUCCESS, surface));
-        // Measured fact for machines we can't read: how long since anything came back.
-        if (problem == null && s != null && s.inMachines() > 0 && s.progressing() == null
-                && s.sinceOutputTicks() >= 600) {
-            lines.add(cardLine("No output for " + fmtDuration(s.sinceOutputTicks() * 50L), WARNING, surface));
+        if (view.readable(0.62f)) {
+            List<Component> lines = new ArrayList<>(3);
+            if (n == model.root && model.last != null && model.last.finalOutput != null
+                    && n.key.equals(model.last.finalOutput.what())) {
+                long total = model.last.finalOutput.amount();
+                lines.add(cardLine("Done " + fmt(n.key, total - model.last.remainingAmount) + "/" + fmt(n.key, total), TEXT, surface));
+            } else if (ks != null && ks.stored() > 0) {
+                lines.add(cardLine(fmt(n.key, ks.stored()) + " ready", TEXT, surface));
+            }
+            if (problem != null) lines.add(cardLine(problemText(problem), ERROR, surface));
+            else if (inMachines < 0) lines.add(cardLine("In machine: unknown", WARNING, surface));
+            else if (inMachines > 0 && st == Status.QUEUED) lines.add(cardLine(fmt(n.key, inMachines) + " queued", WARNING, surface));
+            else if (inMachines > 0) lines.add(cardLine(fmt(n.key, inMachines) + " in machine", SUCCESS, surface));
+            // Measured fact for machines we can't read: how long since anything came back.
+            if (problem == null && s != null && s.inMachines() > 0 && s.progressing() == null
+                    && s.sinceOutputTicks() >= 600) {
+                lines.add(cardLine("No output for " + fmtDuration(s.sinceOutputTicks() * 50L), WARNING, surface));
+            }
+            long pending = model.pendingOutput(n);
+            if (pending > 0) lines.add(cardLine(fmt(n.key, pending) + " to do", WARNING, surface));
+            if (lines.isEmpty()) {
+                if (!n.isLeaf()) lines.add(cardLine("✔ Done", MUTED, surface));
+                // Nothing of this item is in the CPU, in machines or scheduled. Say what that actually means:
+                else if (model.consumersHaveRunsLeft(n)) lines.add(cardLine("Waiting for more", WARNING, surface));
+                else if (model.consumersStillWorking(n)) lines.add(cardLine("✔ All handed to next step", MUTED, surface));
+                else lines.add(cardLine("✔ All used", MUTED, surface));
+            }
+            pose.pushPose();
+            pose.translate(x + 23, y + 14, 0);
+            pose.scale(0.62f, 0.62f, 1);
+            for (int i = 0; i < Math.min(2, lines.size()); i++) {
+                g.drawString(font, lines.get(i), 0, i * 10, ink(TEXT, surface), false);
+            }
+            pose.popPose();
         }
-        long pending = model.pendingOutput(n);
-        if (pending > 0) lines.add(cardLine(fmt(n.key, pending) + " to do", WARNING, surface));
-        if (lines.isEmpty()) {
-            if (!n.isLeaf()) lines.add(cardLine("✔ Done", MUTED, surface));
-            // Nothing of this item is in the CPU, in machines or scheduled. Say what that actually means:
-            else if (model.consumersHaveRunsLeft(n)) lines.add(cardLine("Waiting for more", WARNING, surface));
-            else if (model.consumersStillWorking(n)) lines.add(cardLine("✔ All handed to next step", MUTED, surface));
-            else lines.add(cardLine("✔ All used", MUTED, surface));
-        }
-        pose.pushPose();
-        pose.translate(x + 23, y + 14, 0);
-        pose.scale(0.62f, 0.62f, 1);
-        for (int i = 0; i < Math.min(2, lines.size()); i++) {
-            g.drawString(font, lines.get(i), 0, i * 10, ink(TEXT, surface), false);
-        }
-        pose.popPose();
 
         // Byproducts belong to this same recipe/machine. Show their encoded amounts, never duplicate
         // the primary output's in-machine count onto a different item or fluid.
@@ -750,20 +762,24 @@ public final class TreeOverlay {
             var output = n.secondaryOutputs.get(i);
             int rowY = y + TreeModel.NODE_H + i * TreeModel.OUTPUT_ROW_H;
             g.fill(x + 3, rowY, x + W - 3, rowY + 1, theme.border());
-            AEKeyRendering.drawInGui(mc, g, x + 4, rowY + 4, output.what());
-            String outputName = font.plainSubstrByWidth(output.what().getDisplayName().getString(), W - 26);
-            g.drawString(font, outputName, x + 23, rowY + 3, ink(TEXT, surface), false);
-            String amount = fmt(output.what(), output.amount()) + " per craft";
-            if (n == model.root && model.last != null && model.last.finalOutput != null
-                    && output.what().equals(model.last.finalOutput.what())) {
-                long total = model.last.finalOutput.amount();
-                amount = "Done " + fmt(output.what(), total - model.last.remainingAmount) + "/" + fmt(output.what(), total);
+            drawGraphKey(g, x + 4, rowY + 4, output.what());
+            if (view.readable(1f)) {
+                String outputName = font.plainSubstrByWidth(output.what().getDisplayName().getString(), W - 26);
+                g.drawString(font, outputName, x + 23, rowY + 3, ink(TEXT, surface), false);
             }
-            pose.pushPose();
-            pose.translate(x + 23, rowY + 14, 0);
-            pose.scale(0.62f, 0.62f, 1);
-            g.drawString(font, amount, 0, 0, ink(MUTED, surface), false);
-            pose.popPose();
+            if (view.readable(0.62f)) {
+                String amount = fmt(output.what(), output.amount()) + " per craft";
+                if (n == model.root && model.last != null && model.last.finalOutput != null
+                        && output.what().equals(model.last.finalOutput.what())) {
+                    long total = model.last.finalOutput.amount();
+                    amount = "Done " + fmt(output.what(), total - model.last.remainingAmount) + "/" + fmt(output.what(), total);
+                }
+                pose.pushPose();
+                pose.translate(x + 23, rowY + 14, 0);
+                pose.scale(0.62f, 0.62f, 1);
+                g.drawString(font, amount, 0, 0, ink(MUTED, surface), false);
+                pose.popPose();
+            }
         }
 
         List<Component> tooltip = null;
@@ -801,31 +817,33 @@ public final class TreeOverlay {
             g.renderItem(m.icon(), 0, 0);
             pose.popPose();
 
-            String status = chipStatus(m);
-            Role statusRole = machineRole(m);
-            if (!forThisStep && m.state() == MachineState.WORKING) {
-                // our items may be sitting in it, but it's processing something else right now
-                status = s.inMachines() > 0 ? "queued" : "busy";
-                statusRole = s.inMachines() > 0 ? WARNING : MUTED;
-            }
             double moreX = cx1 - moreWidth;
             chipHits.add(new ChipHit(n.patternId, m,
                     gx0 + (cx0 - camera.x) * camera.zoom, gy0 + (cy0 - camera.y) * camera.zoom,
                     gx0 + (cx1 - camera.x) * camera.zoom, gy0 + (cy1 - camera.y) * camera.zoom,
                     moreWidth == 0 ? Double.POSITIVE_INFINITY : gx0 + (moreX - camera.x) * camera.zoom));
-            pose.pushPose();
-            pose.translate(cx0 + 13, cy0 + 3, 0);
-            pose.scale(0.6f, 0.6f, 1);
-            // use all the space up to the status text; cut with "…" only if it really doesn't fit
-            int total = (int) ((cx1 - cx0 - 14 - moreWidth) / 0.6f);
-            int maxNameW = total - font.width(status) - 6;
-            String mname = m.name().getString();
-            if (font.width(mname) > maxNameW) {
-                mname = font.plainSubstrByWidth(mname, Math.max(10, maxNameW - font.width("…"))).stripTrailing() + "…";
+            if (view.readable(0.6f)) {
+                String status = chipStatus(m);
+                Role statusRole = machineRole(m);
+                if (!forThisStep && m.state() == MachineState.WORKING) {
+                    // our items may be sitting in it, but it's processing something else right now
+                    status = s.inMachines() > 0 ? "queued" : "busy";
+                    statusRole = s.inMachines() > 0 ? WARNING : MUTED;
+                }
+                pose.pushPose();
+                pose.translate(cx0 + 13, cy0 + 3, 0);
+                pose.scale(0.6f, 0.6f, 1);
+                // use all the space up to the status text; cut with "…" only if it really doesn't fit
+                int total = (int) ((cx1 - cx0 - 14 - moreWidth) / 0.6f);
+                int maxNameW = total - font.width(status) - 6;
+                String mname = m.name().getString();
+                if (font.width(mname) > maxNameW) {
+                    mname = font.plainSubstrByWidth(mname, Math.max(10, maxNameW - font.width("…"))).stripTrailing() + "…";
+                }
+                g.drawString(font, mname, 0, 0, ink(TEXT, chipSurface), false);
+                g.drawString(font, status, total - font.width(status) - 2, 0, ink(statusRole, chipSurface), false);
+                pose.popPose();
             }
-            g.drawString(font, mname, 0, 0, ink(TEXT, chipSurface), false);
-            g.drawString(font, status, total - font.width(status) - 2, 0, ink(statusRole, chipSurface), false);
-            pose.popPose();
 
             if (moreWidth > 0) {
                 Surface moreSurface = hoverChip && wmx >= moreX ? CHIP_HOVER : CHIP;
@@ -834,7 +852,7 @@ public final class TreeOverlay {
                 pose.pushPose();
                 pose.translate(moreX + 3, cy0 + 3, 0);
                 pose.scale(0.6f, 0.6f, 1);
-                g.drawString(font, more, 0, 0, ink(ACCENT, moreSurface), false);
+                if (view.readable(0.6f)) g.drawString(font, more, 0, 0, ink(ACCENT, moreSurface), false);
                 pose.popPose();
             }
             if (hoverChip) {
@@ -856,7 +874,9 @@ public final class TreeOverlay {
             pose.pushPose();
             pose.translate(cx0 + 3, cy0 + 3, 0);
             pose.scale(0.6f, 0.6f, 1);
-            g.drawString(font, label, 0, 0, ink(missing != null && !missing.isEmpty() ? WARNING : MUTED, chipSurface), false);
+            if (view.readable(0.6f)) {
+                g.drawString(font, label, 0, 0, ink(missing != null && !missing.isEmpty() ? WARNING : MUTED, chipSurface), false);
+            }
             pose.popPose();
             if (over) {
                 hoveredNode = n;
@@ -1245,8 +1265,14 @@ public final class TreeOverlay {
         return String.format("%.1f", ticks / 20.0);
     }
 
-    private static void drawFlyers(GuiGraphics g, TreeModel model, long now) {
-        var mc = Minecraft.getInstance();
+    private static void drawGraphKey(GuiGraphics g, int x, int y, AEKey key) {
+        // AE2's FluidBlitter draws immediately, outside GuiGraphics' buffers. Finish pending card
+        // backgrounds first so the managed batch cannot cover fluid/custom-key icons afterwards.
+        if (!(key instanceof AEItemKey)) g.flush();
+        AEKeyRendering.drawInGui(Minecraft.getInstance(), g, x, y, key);
+    }
+
+    private static void drawFlyers(GuiGraphics g, TreeModel model, TreeRenderView view, long now) {
         var pose = g.pose();
         var it = flyers.iterator();
         while (it.hasNext()) {
@@ -1271,10 +1297,12 @@ public final class TreeOverlay {
                 py = pt[1];
                 scale = 0.7f;
             }
+            float halfSize = 8 * scale;
+            if (!view.intersects(px - halfSize, py - halfSize, px + halfSize, py + halfSize)) continue;
             pose.pushPose();
             pose.translate(px, py, 60);
             pose.scale(scale, scale, 1);
-            AEKeyRendering.drawInGui(mc, g, -8, -8, f.key);
+            drawGraphKey(g, -8, -8, f.key);
             pose.popPose();
         }
     }
@@ -1811,8 +1839,9 @@ public final class TreeOverlay {
         return x + 13 + font.width(label) + 10;
     }
 
-    private static void drawDots(GuiGraphics g) {
-        int step = Math.max(6, Math.round(20 * camera.zoom));
+    private static void drawDots(GuiGraphics g, TreeRenderView view) {
+        int step = view.dotStep();
+        if (step == 0) return;
         int ox = Math.floorMod(Math.round(-camera.x * camera.zoom), step);
         int oy = Math.floorMod(Math.round(-camera.y * camera.zoom), step);
         for (int x = gx0 + ox; x < gx1; x += step)

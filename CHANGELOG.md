@@ -1,3 +1,15 @@
+## 1.0.3
+
+- Batch graph and dot-grid rendering, and skip off-screen cards, connections and item animations.
+  Adapted from upstream commit `e078b0f` by aaronmahlke; no developer benchmark is included.
+  Preserve drawing order for AE2 fluid icons and other custom key renderers that draw immediately.
+- Account for full byproduct-card height, machine chips, focus visibility and actual connection routes
+  when culling. Reuse connection geometry for drawing and hover detection within each frame.
+- Hide tiny graph labels and dense dots at far zoom. Text thresholds include Minecraft's GUI scale;
+  icons, status colours and full hover details remain available. Set `view.simplifyZoomedOut = false`
+  in the client config to keep all labels and dots at every zoom.
+- Client rendering update only. Server behaviour, base protocol 9 and existing compatibility are unchanged.
+
 ## 1.0.2
 
 - Declutter recipe hovers with a single progress-count line and shorter pattern headings. Keep the
