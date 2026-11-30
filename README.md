@@ -194,6 +194,45 @@ servers or servers without Lattice and never force an update or enable auto-inst
 set `updates.notifyOnJoin = false` in `config/ae2lattice-client.toml`. Disable both this setting and automatic
 updates to stop Lattice's GitHub update checks entirely.
 
+## Publishing releases from this fork
+
+The workflows publish to **GitHub Releases only**, using the built-in `GITHUB_TOKEN`. No personal token,
+Modrinth token or CurseForge token is needed. The upstream publishing destinations have been removed.
+
+1. Enable GitHub Actions in `PolyAnthi/ae2-lattice` if the fork's Actions page prompts you to do so.
+   Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
+   to make the manual **Run workflow** button available.
+2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
+   `CHANGELOG.md`. Commit and push. This build is `1.0.5`; the next delivered fix should be `1.0.6`.
+3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
+   its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
+   Later main pushes with the same version still build/test, then skip publication successfully.
+   For the next release, bump `mod_version`, add the changelog entry and push to main again.
+
+You can also use **Actions → Release → Run workflow** and select a release branch, or tag the intended
+commit yourself and push that tag:
+
+```sh
+git tag -a v1.0.5 -m "Lattice 1.0.5"
+git push origin v1.0.5
+```
+
+All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility
+manifest, then publish the tested Linux-built JAR (also usable on Windows) and its `.sha256` file. Release
+notes come from that version's changelog section. A tag must match `mod_version`; when publishing a new
+release, an existing tag must point to the selected commit. Published releases are skipped and never
+overwritten: use a new patch version for a new JAR.
+An interrupted draft upload can be retried by rerunning the failed publish job.
+
+After **Release** succeeds, the JAR appears under [Releases](https://github.com/PolyAnthi/ae2-lattice/releases).
+Opted-in 1.0.4+ installations discover it on their next check; 1.0.5+ clients can also show the join notice.
+Older installations need a manual update once to gain these features. Ordinary **Build and test** runs
+provide test reports and downloadable Actions artifacts for testing, but do not publish an update.
+
+GitHub's [manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+explain the default-branch requirement. If publishing is blocked by repository/organization policy, allow
+the Release job its declared `contents: write` permission; no additional secret is required.
+
 ## Building
 
 ```

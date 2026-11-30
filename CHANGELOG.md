@@ -7,6 +7,11 @@
   responses from disconnected sessions. Works with older servers and servers without Lattice.
 - Check for opted-in automatic updates every two hours instead of six. Automatic installation remains
   off by default and independent of client notices; startup and bounded shutdown checks remain.
+- Replace upstream Modrinth/CurseForge publishing with GitHub Releases for PolyAnthi/ae2-lattice.
+  Build/test on Windows and Linux for branches, PRs and releases. Publish the tested JAR and SHA-256
+  on pushes to main, via a version tag or the manual Release workflow. Main pushes with an already-published
+  version build/test and skip publishing successfully. Validate the changelog, tag, packaged version and
+  updater compatibility metadata; never overwrite a published release. Remove unused upstream publishing config.
 - Keep protocol 9, independent client/server updates and saved tracking compatibility unchanged.
 
 ## 1.0.4

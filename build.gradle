@@ -3,7 +3,6 @@ plugins {
     id 'idea'
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
     id 'org.spongepowered.mixin' version '0.7.+'
-    id 'com.modrinth.minotaur' version '2.+'
 }
 
 version = mod_version
@@ -108,25 +107,6 @@ tasks.named('jar', Jar).configure {
     }
     finalizedBy 'reobfJar'
 }
-
-// ---- Publishing to Modrinth: set MODRINTH_TOKEN, then `gradlew modrinth`
-modrinth {
-    token = System.getenv('MODRINTH_TOKEN')
-    projectId = modrinth_slug
-    versionNumber = project.version
-    versionName = "Lattice ${project.version}"
-    versionType = 'release'
-    uploadFile = jar
-    gameVersions = [minecraft_version]
-    loaders = ['forge']
-    // release-notes.md is written by the release workflow (this version's section of CHANGELOG.md)
-    changelog = file('release-notes.md').exists() ? file('release-notes.md').text : ''
-    dependencies {
-        required.project 'ae2'
-        optional.project 'emi'
-    }
-}
-tasks.named('modrinth') { dependsOn 'reobfJar' }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
