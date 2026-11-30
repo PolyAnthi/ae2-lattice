@@ -227,6 +227,26 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void dedicatedSubnetShowsEbfBeforeAnyRecipeHasRunAndWhileItIsBusy() {
+        var routes = MachineResolver.resolvedTargets(List.of(destination(1, true), destination(1, true)), true);
+        assertEquals(1, routes.size());
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
+        track.addMachine(routes.get(0), null, false);
+        var slot = track.machines.values().iterator().next();
+        assertTrue(slot.include(Target.UNKNOWN, false));
+        assertTrue(slot.include(Target.OTHER, true));
+        assertFalse("Preview does not claim that the job used the EBF", slot.used);
+    }
+
+    @Test
+    public void multipleControllersAndIncompleteRoutesStillRequireRecipeEvidence() {
+        assertTrue(MachineResolver.resolvedTargets(List.of(destination(1, true), destination(2, true)), true)
+                .stream().allMatch(MachineResolver.Target::requiresRecipeMatch));
+        assertTrue(MachineResolver.resolvedTargets(List.of(destination(1, true)), false).get(0).requiresRecipeMatch());
+        assertTrue(MachineResolver.resolvedTargets(List.of(), true).isEmpty());
+    }
+
+    @Test
     public void tunnelOutputsFacingTheSameControllerAreDeduplicatedAndStayShared() {
         var first = destination(1, true);
         var targets = MachineResolver.uniqueTargets(List.of(first, destination(1, true)));

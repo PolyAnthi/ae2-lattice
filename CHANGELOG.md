@@ -1,3 +1,11 @@
+## 1.0.4
+
+- Show a destination before its recipe starts when a fully resolved interface/storage-bus or tunnel route
+  reaches only one controller. Deduplicate input buses/hatches; multiple destinations and incomplete
+  routes still require recipe evidence. This fixes missing to-do EBF previews on a dedicated subnet.
+  Server update required; existing clients benefit through unchanged protocol-9 snapshots.
+- Base protocol 9, optional installation on both sides and saved tracking data remain compatible.
+
 ## 1.0.3
 
 - Batch graph and dot-grid rendering, and skip off-screen cards, connections and item animations.

@@ -76,11 +76,12 @@ public final class MachineResolver {
         var pending = new ArrayDeque<>(starts);
         var visited = new HashSet<RouteKey>();
         var out = new ArrayList<Target>();
+        boolean complete = true;
         while (!pending.isEmpty()) {
             var route = pending.remove();
             var level = route.level();
-            if (!visited.add(new RouteKey(level.dimension(), route.pos(), route.face()))
-                    || !level.isLoaded(route.pos())) continue;
+            if (!visited.add(new RouteKey(level.dimension(), route.pos(), route.face()))) continue;
+            if (!level.isLoaded(route.pos())) { complete = false; continue; }
             var be = level.getBlockEntity(route.pos());
             if (be == null) continue;
             Object candidate = be;
@@ -91,7 +92,9 @@ public final class MachineResolver {
             // Their pattern/return inventories are not evidence of a processing destination.
             if (ProviderFilter.isProviderHost(candidate) || ProviderFilter.isProviderHost(be)) continue;
             if (candidate instanceof AEBasePart part && P2PLinks.isTransport(part)) {
-                for (var output : P2PLinks.outputs(part)) enqueueFacing(pending, output, route.name());
+                var outputs = P2PLinks.outputs(part);
+                if (outputs.isEmpty()) complete = false;
+                for (var output : outputs) complete &= enqueueFacing(pending, output, route.name());
                 continue; // A tunnel is transport, never the machine being observed.
             }
             if (candidate instanceof appeng.helpers.InterfaceLogicHost
@@ -105,32 +108,43 @@ public final class MachineResolver {
                         if (!appeng.parts.storagebus.StorageBusPart.class.isAssignableFrom(type)) continue;
                         for (var member : grid.getMachineNodes(type)) {
                             if (member.getOwner() instanceof appeng.parts.storagebus.StorageBusPart bus) {
-                                enqueueFacing(pending, bus, name);
+                                complete &= enqueueFacing(pending, bus, name);
                             }
                         }
                     }
                     continue;
                 }
+                complete = false;
+                continue;
             }
             boolean accepts = be.getCapability(ForgeCapabilities.ITEM_HANDLER, route.face()).isPresent()
                     || be.getCapability(ForgeCapabilities.FLUID_HANDLER, route.face()).isPresent()
                     || appeng.api.implementations.blockentities.ICraftingMachine.of(level, route.pos(), route.face(), be) != null;
             if (!accepts) continue;
             BlockPos pos = followMultiblock(be).orElse(route.pos());
-            if (!level.isLoaded(pos)) continue;
+            if (!level.isLoaded(pos)) { complete = false; continue; }
             var target = describe(level, pos);
             if (ProviderFilter.isProviderIcon(target.icon())) continue;
             out.add(new Target(target.pos(), target.dim(), target.icon(),
                     route.name() != null ? route.name() : target.name(), route.shared()));
         }
-        return out;
+        return resolvedTargets(out, complete);
     }
 
-    private static void enqueueFacing(ArrayDeque<Route> pending, AEBasePart part, @Nullable Component name) {
+    private static boolean enqueueFacing(ArrayDeque<Route> pending, AEBasePart part, @Nullable Component name) {
         var be = part.getBlockEntity();
         var side = part.getSide();
-        if (be == null || be.getLevel() == null || side == null) return;
+        if (be == null || be.getLevel() == null || side == null) return false;
         pending.add(new Route(be.getLevel(), be.getBlockPos().relative(side), side.getOpposite(), name, true));
+        return true;
+    }
+
+    /** A fully resolved route to one controller is a destination even before its recipe starts. */
+    static List<Target> resolvedTargets(List<Target> targets, boolean complete) {
+        var unique = uniqueTargets(targets);
+        if (!complete || unique.size() != 1) return unique.stream().map(Target::ambiguous).toList();
+        var only = unique.get(0);
+        return List.of(new Target(only.pos(), only.dim(), only.icon(), only.name(), false));
     }
 
     static List<Target> uniqueTargets(List<Target> targets) {

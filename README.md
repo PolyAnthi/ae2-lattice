@@ -48,7 +48,9 @@ connects, which machine is working on it, and what that machine is actually doin
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full
   - AE2 Molecular Assemblers: crafting progress, no power
-  - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine
+  - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.
+    A fully resolved route to one controller shows its destination before the recipe starts, including
+    a dedicated EBF subnet with several input buses/hatches. Multiple destinations still need recipe evidence.
   - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
     their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
     unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
@@ -133,7 +135,7 @@ Put the jar in the **server's** `mods` folder. Installing Lattice on clients is 
 - A client with Lattice can also join a server without it, but the tree view needs Lattice on the server
   to receive data.
 
-Version `1.0.3` and earlier builds from this fork (`1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
+Version `1.0.4` and earlier builds from this fork (`1.0.3`, `1.0.2`, `1.0.1`, `1.0.0`, client-fix, count-fix, themes, and progress-sync)
 share the same base protocol (9); matching mod versions are not required. A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
