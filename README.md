@@ -46,6 +46,9 @@ connects, which machine is working on it, and what that machine is actually doin
   and resets when you switch jobs/CPUs. This only needs a client update.
 - **Machine chips**: the real machine for each step (with its icon and anvil name), and its real status:
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
+  - Shared multiblock hatches/buses: inspect every attached controller, including block-shared EBFs.
+    Each controller's active recipe determines its association; sharing a hatch does not duplicate the
+    recipe's outstanding count. This needs a server update and works with older Lattice clients.
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full
   - AE2 Molecular Assemblers: crafting progress, no power
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.

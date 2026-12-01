@@ -1,3 +1,15 @@
+## 1.0.7
+
+- Resolve every controller attached to a shared GregTech multiblock input hatch/bus, including
+  block-shared EBFs and multiblock pattern providers. Previously only the first controller was inspected.
+- Check each controller's active recipe independently using consumed inputs, fluids and output ratios.
+  Only confirmed controllers become associated with a shared-route pattern; keep each controller's
+  progress separate and retain the recipe's single outstanding-output count.
+- Deduplicate repeated controller routes and keep partially resolved/unloaded routes ambiguous, so a
+  missing controller cannot make its sibling look like a dedicated destination.
+- Server update required; existing clients receive multiple machines through unchanged protocol 9.
+  Optional installation and saved tracking compatibility are unchanged.
+
 ## 1.0.6
 
 - Show the server's installed Lattice version and the latest compatible published release in a join

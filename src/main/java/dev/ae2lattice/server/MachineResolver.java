@@ -6,10 +6,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -58,8 +61,8 @@ public final class MachineResolver {
                 var lvl = invoke(provider, "getLevel");
                 var p = invoke(provider, "getPos");
                 if (lvl instanceof Level level && p instanceof BlockPos pos) {
-                    var ctrl = controllerOf(provider);
-                    out.add(describe(level, ctrl != null ? ctrl : pos));
+                    var machines = resolveMachine(provider, pos, level::isLoaded, target -> describe(level, target));
+                    out.addAll(resolvedTargets(machines.targets(), machines.complete()));
                 }
             }
         } catch (Throwable ignored) {
@@ -121,12 +124,14 @@ public final class MachineResolver {
                     || be.getCapability(ForgeCapabilities.FLUID_HANDLER, route.face()).isPresent()
                     || appeng.api.implementations.blockentities.ICraftingMachine.of(level, route.pos(), route.face(), be) != null;
             if (!accepts) continue;
-            BlockPos pos = followMultiblock(be).orElse(route.pos());
-            if (!level.isLoaded(pos)) { complete = false; continue; }
-            var target = describe(level, pos);
-            if (ProviderFilter.isProviderIcon(target.icon())) continue;
-            out.add(new Target(target.pos(), target.dim(), target.icon(),
-                    route.name() != null ? route.name() : target.name(), route.shared()));
+            var machines = resolveMachine(invoke(be, "getMetaMachine"), route.pos(), level::isLoaded,
+                    pos -> describe(level, pos));
+            complete &= machines.complete();
+            for (var target : machines.targets()) {
+                if (ProviderFilter.isProviderIcon(target.icon())) continue;
+                out.add(new Target(target.pos(), target.dim(), target.icon(),
+                        route.name() != null ? route.name() : target.name(), route.shared()));
+            }
         }
         return resolvedTargets(out, complete);
     }
@@ -188,38 +193,57 @@ public final class MachineResolver {
         return null;
     }
 
-    /** GregTech: if this block is a multiblock part, return the controller's position. */
-    private static Optional<BlockPos> followMultiblock(BlockEntity be) {
-        var mm = invoke(be, "getMetaMachine");
-        if (mm == null) return Optional.empty();
-        return Optional.ofNullable(controllerOf(mm));
-    }
+    record MachineTargets(List<Target> targets, boolean complete) {}
 
-    @Nullable
-    private static BlockPos controllerOf(Object machine) {
-        var ctrls = invoke(machine, "getControllers");
-        if (ctrls instanceof Collection<?> c && !c.isEmpty()) {
-            Object ctrl = c.iterator().next();
-            Object self = invoke(ctrl, "self");
-            Object p = invoke(self != null ? self : ctrl, "getPos");
-            if (p instanceof BlockPos bp) return bp;
+    /** A shared GT hatch can belong to several controllers. Resolve all of them before deciding
+     * whether the route is dedicated; each controller's own active recipe is probed by SnapshotBuilder. */
+    static MachineTargets resolveMachine(@Nullable Object machine, BlockPos fallback, Predicate<BlockPos> loaded,
+            Function<BlockPos, Target> describe) {
+        var positions = new LinkedHashSet<BlockPos>();
+        boolean complete = true;
+        if (method(machine, "getControllers").isEmpty()) {
+            positions.add(fallback); // Ordinary machines and optional integrations without multiblock parts.
+        } else {
+            var controllers = invoke(machine, "getControllers");
+            if (!(controllers instanceof Collection<?> list)) return new MachineTargets(List.of(), false);
+            if (list.isEmpty()) positions.add(fallback);
+            for (var controller : list) {
+                Object self = invoke(controller, "self");
+                Object pos = invoke(self != null ? self : controller, "getPos");
+                if (pos instanceof BlockPos bp) positions.add(bp.immutable());
+                else complete = false;
+            }
         }
-        return null;
+        var targets = new ArrayList<Target>();
+        for (var pos : positions) {
+            if (!loaded.test(pos)) { complete = false; continue; }
+            try {
+                targets.add(describe.apply(pos));
+            } catch (Throwable unreadable) {
+                // A missing/broken controller must not turn its sibling into a dedicated destination.
+                complete = false;
+            }
+        }
+        return new MachineTargets(List.copyOf(targets), complete);
     }
 
     private static final Map<String, Optional<Method>> METHODS = new ConcurrentHashMap<>();
 
-    @Nullable
-    private static Object invoke(@Nullable Object target, String name) {
-        if (target == null) return null;
+    private static Optional<Method> method(@Nullable Object target, String name) {
+        if (target == null) return Optional.empty();
         var cls = target.getClass();
-        var m = METHODS.computeIfAbsent(cls.getName() + "#" + name, k -> {
+        return METHODS.computeIfAbsent(cls.getName() + "#" + name, k -> {
             try {
                 return Optional.of(cls.getMethod(name));
             } catch (Throwable t) {
                 return Optional.empty();
             }
         });
+    }
+
+    @Nullable
+    private static Object invoke(@Nullable Object target, String name) {
+        var m = method(target, name);
         if (m.isEmpty()) return null;
         try {
             return m.get().invoke(target);
