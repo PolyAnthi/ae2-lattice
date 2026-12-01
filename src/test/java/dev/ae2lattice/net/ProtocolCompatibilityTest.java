@@ -13,8 +13,39 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 public class ProtocolCompatibilityTest {
+    @Test
+    public void sharedControllersKeepIndependentProgressAndOneCountAcrossOldAndNewClients() {
+        var data = currentSnapshot(4);
+        var machines = List.of(
+                new SnapshotData.MachineInfo(new BlockPos(1, 64, 0), new ResourceLocation("minecraft", "overworld"),
+                        null, Component.literal("EBF 1"), SnapshotData.MachineState.WORKING, 20, 200, null,
+                        SnapshotData.Target.THIS_STEP, null, List.of(), List.of(), new ResourceLocation("gtceu", "alloy")),
+                new SnapshotData.MachineInfo(new BlockPos(2, 64, 0), new ResourceLocation("minecraft", "overworld"),
+                        null, Component.literal("EBF 2"), SnapshotData.MachineState.WORKING, 80, 300, null,
+                        SnapshotData.Target.THIS_STEP, null, List.of(), List.of(), new ResourceLocation("gtceu", "alloy")));
+        data.states = List.of(new SnapshotData.PatternState(3, 0, 4, 5, machines, null));
+        var buffer = emptyItemsBuffer();
+        try {
+            data.write(buffer);
+            var old = dev.ae2lattice.net.legacy.SnapshotData.read(buffer);
+            var step = old.states.get(0);
+            assertEquals(4, step.inMachines());
+            assertEquals(2, step.machines().size());
+            assertEquals(20, step.machines().get(0).progress());
+            assertEquals(80, step.machines().get(1).progress());
+            assertTrue(step.machines().stream().allMatch(machine -> machine.workingOnThisStep(step.inMachines())));
+            assertEquals(0, buffer.readableBytes());
+            buffer.clear();
+            old.write(buffer);
+            var current = SnapshotData.read(buffer);
+            assertEquals(data.states, current.states);
+            assertEquals(0, buffer.readableBytes());
+        } finally { buffer.release(); }
+    }
+
     @Test
     public void oldClientKeepsConfirmedBusyDestinationWithoutClaimingAnotherCpusProgress() {
         var data = currentSnapshot(3);

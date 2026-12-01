@@ -187,6 +187,124 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void sharedHatchFindsSecondControllerAndMatchesItsOwnActiveRecipe() {
+        var resolved = resolveHatch(new SharedHatch(List.of(new Controller(1), new Controller(2))));
+        assertTrue(resolved.complete());
+        var routes = MachineResolver.resolvedTargets(resolved.targets(), resolved.complete());
+        assertEquals(List.of(new BlockPos(1, 64, 0), new BlockPos(2, 64, 0)),
+                routes.stream().map(MachineResolver.Target::pos).toList());
+        assertTrue(routes.stream().allMatch(MachineResolver.Target::requiresRecipeMatch));
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 2), stack(fluid, 1000)), 0);
+        for (var route : routes) track.addMachine(route, null, true);
+        assertTrue(track.machines.values().stream().noneMatch(slot -> slot.used));
+
+        // Both controllers produce the same item. The first uses a different dust; only the second matches.
+        var firstRecipe = identity(alloy, 1, stack(otherInput, 2), stack(fluid, 1000));
+        var secondRecipe = identity(alloy, 1, stack(input, 2), stack(fluid, 1000));
+        var first = new MachineProbe.Reading(MachineState.WORKING, 20, 200, null, Set.of(), null,
+                List.of(), null, firstRecipe);
+        var second = new MachineProbe.Reading(MachineState.WORKING, 40, 300, null, Set.of(), null,
+                List.of(), null, secondRecipe);
+        var slots = List.copyOf(track.machines.values());
+        assertEquals(Target.OTHER, SnapshotBuilder.targetOf(track, first));
+        assertFalse(slots.get(0).include(SnapshotBuilder.targetOf(track, first), first.identity() != null));
+        assertEquals(Target.THIS_STEP, SnapshotBuilder.targetOf(track, second));
+        assertTrue(slots.get(1).include(SnapshotBuilder.targetOf(track, second), second.identity() != null));
+        assertFalse(slots.get(0).confirmed);
+        assertTrue(slots.get(1).confirmed);
+        // The confirmed EBF remains a destination if it later starts another recipe.
+        assertTrue(slots.get(1).include(SnapshotBuilder.targetOf(track, first), true));
+    }
+
+    @Test
+    public void twoMatchingControllersAndRepeatedHatchesDoNotMultiplyOutstandingOutputs() {
+        var resolved = resolveHatch(new SharedHatch(List.of(new Controller(1), new Controller(2))));
+        var routes = MachineResolver.resolvedTargets(resolved.targets(), resolved.complete());
+        var job = new JobTrack(null);
+        var track = job.track(pattern(alloy, 1, stack(input, 2)));
+        for (int hatch = 0; hatch < 2; hatch++) for (var route : routes) track.addMachine(route, null, true);
+        job.inflight.add(track.id, alloy, 4);
+        assertEquals(2, track.machines.size());
+        var active = new MachineProbe.Reading(MachineState.WORKING, 20, 100, null, Set.of(), null,
+                List.of(), null, identity(alloy, 1, stack(input, 2)));
+        for (var slot : track.machines.values())
+            assertTrue(slot.include(SnapshotBuilder.targetOf(track, active), active.identity() != null));
+        assertEquals(4, job.inMachines(track));
+        job.onReturn(alloy, 1);
+        assertEquals(3, job.inMachines(track));
+    }
+
+    @Test
+    public void duplicateControllerReferencesStillAllowDedicatedIdlePreview() {
+        var resolved = resolveHatch(new SharedHatch(List.of(new Controller(1), new Controller(1))));
+        assertTrue(resolved.complete());
+        assertEquals(1, resolved.targets().size());
+        var routes = MachineResolver.resolvedTargets(resolved.targets(), resolved.complete());
+        assertFalse(routes.get(0).requiresRecipeMatch());
+    }
+
+    @Test
+    public void unloadedOrUnreadableSiblingNeverCreatesDedicatedPreview() {
+        var hatch = new SharedHatch(List.of(new Controller(1), new Controller(2)));
+        var unloaded = MachineResolver.resolveMachine(hatch, BlockPos.ZERO, pos -> pos.getX() == 1,
+                pos -> destination(pos.getX(), false));
+        var unreadable = resolveHatch(new SharedHatch(List.of(new Controller(1), new Object())));
+        var brokenBlock = MachineResolver.resolveMachine(hatch, BlockPos.ZERO, pos -> true, pos -> {
+            if (pos.getX() == 2) throw new IllegalStateException("unreadable controller");
+            return destination(pos.getX(), false);
+        });
+        for (var resolved : List.of(unloaded, unreadable, brokenBlock)) {
+            assertFalse(resolved.complete());
+            assertEquals(1, resolved.targets().size());
+            var route = MachineResolver.resolvedTargets(resolved.targets(), resolved.complete()).get(0);
+            assertTrue(route.requiresRecipeMatch());
+            var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
+            track.addMachine(route, null, true);
+            assertFalse(track.machines.values().iterator().next().include(Target.UNKNOWN, false));
+        }
+    }
+
+    @Test
+    public void missingControllerEntryDoesNotHideLaterReadableController() {
+        var resolved = resolveHatch(new SharedHatch(java.util.Arrays.asList(null, new Object(), new Controller(2))));
+        assertFalse(resolved.complete());
+        assertEquals(List.of(new BlockPos(2, 64, 0)), resolved.targets().stream().map(MachineResolver.Target::pos).toList());
+    }
+
+    @Test
+    public void ordinaryMachinesAndUnattachedPartsRetainTheirOwnPosition() {
+        for (Object machine : java.util.Arrays.asList(null, new Object(), new SharedHatch(List.of()))) {
+            var resolved = resolveHatch(machine);
+            assertTrue(resolved.complete());
+            assertEquals(List.of(new BlockPos(9, 64, 0)), resolved.targets().stream().map(MachineResolver.Target::pos).toList());
+        }
+    }
+
+    @Test
+    public void brokenControllerApiDoesNotInventAHatchDestination() {
+        var resolved = resolveHatch(new BrokenHatch());
+        assertFalse(resolved.complete());
+        assertTrue(resolved.targets().isEmpty());
+    }
+
+    private static MachineResolver.MachineTargets resolveHatch(Object machine) {
+        return MachineResolver.resolveMachine(machine, new BlockPos(9, 64, 0), pos -> true,
+                pos -> destination(pos.getX(), false));
+    }
+
+    /** The optional GTCEu IMultiPart/IMultiController getter shapes, without constructing a Forge world. */
+    public record SharedHatch(List<?> controllers) {
+        public java.util.Collection<?> getControllers() { return controllers; }
+    }
+    public record Controller(int x) {
+        public Controller self() { return this; }
+        public BlockPos getPos() { return new BlockPos(x, 64, 0); }
+    }
+    public static final class BrokenHatch {
+        public java.util.Collection<?> getControllers() { throw new IllegalStateException("optional API unavailable"); }
+    }
+
+    @Test
     public void unrelatedFirstEightCandidatesCannotHideARecipeMatch() {
         var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
         for (int i = 0; i < 12; i++) track.addMachine(destination(i, true), null, false);
