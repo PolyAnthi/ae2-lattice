@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.ae2lattice.mixin.client",
   "compatibilityLevel": "JAVA_17",
-  "client": ["LdlibProgressTextureMixin"],
+  "client": ["LdlibProgressTextureMixin", "GtRecipeWidgetMixin"],
   "injectors": {"defaultRequire": 1}
 }

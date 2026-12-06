@@ -16,6 +16,7 @@
     "MolecularAssemblerAccessor"
   ],
   "client": [
+    "client.GtRecipeWidgetMixin",
     "client.EmiAnimatedTextureMixin",
     "client.LdlibProgressTextureMixin",
     "client.ModularUiProgressMixin"

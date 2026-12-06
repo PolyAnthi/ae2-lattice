@@ -42,7 +42,7 @@ public class ProgressMixinContractTest {
         try (var stream = getClass().getClassLoader().getResourceAsStream("ae2lattice.mixins.json")) {
             assertNotNull(stream);
             var config = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
-            for (String name : List.of("EmiAnimatedTextureMixin", "LdlibProgressTextureMixin", "ModularUiProgressMixin")) {
+            for (String name : List.of("EmiAnimatedTextureMixin", "LdlibProgressTextureMixin", "ModularUiProgressMixin", "GtRecipeWidgetMixin")) {
                 String entry = "client." + name;
                 assertTrue(config.getAsJsonArray("client").asList().stream().anyMatch(v -> v.getAsString().equals(entry)));
                 assertFalse(config.getAsJsonArray("mixins").asList().stream().anyMatch(v -> v.getAsString().equals(entry)));
