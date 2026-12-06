@@ -215,10 +215,17 @@ public class UpdateTest {
         a.putValue("Lattice-Base-Protocol", protocol);
         a.putValue("Lattice-Update-Format", "1");
         var data = new ByteArrayOutputStream();
-        try (var jar = new JarOutputStream(data, manifest)) {
+        try (var jar = new JarOutputStream(data)) {
+            var manifestEntry = new JarEntry("META-INF/MANIFEST.MF");
+            manifestEntry.setTime(0);
+            jar.putNextEntry(manifestEntry);
+            manifest.write(jar);
+            jar.closeEntry();
             for (String name : new String[] {"META-INF/mods.toml", "dev/ae2lattice/Lattice.class"}) {
-                jar.putNextEntry(new JarEntry(name));
-                jar.write("test fixture".getBytes(StandardCharsets.UTF_8));
+                var entry = new JarEntry(name);
+                entry.setTime(0);
+                jar.putNextEntry(entry);
+                jar.write(("test fixture " + version).getBytes(StandardCharsets.UTF_8));
                 jar.closeEntry();
             }
         }

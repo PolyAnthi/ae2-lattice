@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -23,8 +24,6 @@ public final class AutoUpdater {
     private static final Set<String> HOSTS = Set.of("api.github.com", "github.com",
             "release-assets.githubusercontent.com", "objects.githubusercontent.com");
     private static ScheduledExecutorService worker;
-    private static volatile UpdateDownload.Prepared pending;
-    private static volatile boolean stopping;
 
     public static synchronized void start() {
         if (worker != null || !UpdateConfig.enabled()) return;
@@ -38,55 +37,50 @@ public final class AutoUpdater {
                 return;
             }
             String loadedHash = UpdateInstaller.digest(target);
+            // Linux keeps Forge's open ZIP filesystem on the old inode after an atomic rename.
+            // Do not truncate the loaded file, or rely on a child surviving a container shutdown.
+            boolean liveInstall = System.getProperty("os.name").equalsIgnoreCase("Linux");
+            var session = new UpdateSession(target, current, loadedHash, liveInstall);
             worker = Executors.newSingleThreadScheduledExecutor(task -> {
                 var thread = new Thread(task, "Lattice release check");
                 thread.setDaemon(true);
                 return thread;
             });
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> onExit(target, current, loadedHash), "Lattice update at exit"));
-            worker.scheduleWithFixedDelay(() -> check(target, current, loadedHash), 0, UpdateConfig.CHECK_INTERVAL_HOURS, TimeUnit.HOURS);
+            report(target, "Lattice updater enabled; running " + current + ", checking every " + UpdateConfig.CHECK_INTERVAL_HOURS
+                    + " hours. " + (liveInstall ? "Verified updates install while running; restart activates them."
+                    : "Verified updates install through a helper after exit."), false);
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> onExit(target, session, liveInstall), "Lattice update at exit"));
+            worker.scheduleWithFixedDelay(() -> check(target, session), 0, UpdateConfig.CHECK_INTERVAL_HOURS, TimeUnit.HOURS);
         } catch (Exception failure) {
             Lattice.LOG.warn("Lattice updater could not start: {}", failure.getMessage());
         }
     }
 
-    private static void check(Path target, String current, String loadedHash) {
-        if (stopping || !UpdateConfig.enabled()) return;
+    private static void check(Path target, UpdateSession session) {
         try {
-            var prior = pending;
-            String newest = prior == null ? current : prior.version();
-            var result = UpdateDownload.prepare(target, newest, loadedHash, AutoUpdater::fetch);
-            if (result.isEmpty()) return;
-            var prepared = result.get();
-            synchronized (AutoUpdater.class) {
-                if (stopping || !UpdateConfig.enabled()) {
-                    Files.deleteIfExists(prepared.staged());
-                    return;
-                }
-                pending = prepared;
-            }
-            if (prior != null) Files.deleteIfExists(prior.staged());
-            Lattice.LOG.info("Lattice {} downloaded and verified; will install after this process exits", prepared.version());
+            session.check(AutoUpdater::fetch, UpdateConfig::enabled, message -> report(target, message, false));
         } catch (Exception failure) {
-            Lattice.LOG.warn("Lattice update check failed; installed JAR unchanged: {}", failure.getMessage());
+            report(target, "Lattice update check/install failed; keeping the installed JAR and any verified pending download: "
+                    + failure, true);
         }
     }
 
-    private static void onExit(Path target, String current, String loadedHash) {
+    private static void onExit(Path target, UpdateSession session, boolean liveInstall) {
         // Catch releases published during a play session, without letting an offline endpoint hold exit forever.
         if (UpdateConfig.enabled() && worker != null) {
-            try { worker.submit(() -> check(target, current, loadedHash)).get(20, TimeUnit.SECONDS); }
+            try { worker.submit(() -> check(target, session)).get(20, TimeUnit.SECONDS); }
             catch (Exception unavailable) {
-                Lattice.LOG.info("Lattice final update check did not finish; using any previously verified download");
+                report(target, "Lattice final update check did not finish; keeping the last installed or verified update", false);
             }
         }
-        final UpdateDownload.Prepared prepared;
-        synchronized (AutoUpdater.class) {
-            stopping = true;
-            prepared = pending;
-        }
+        var prepared = session.stop();
         if (worker != null) worker.shutdownNow();
         if (prepared == null || !UpdateConfig.enabled()) return;
+        if (liveInstall) {
+            report(target, "Lattice " + prepared.version() + " remains staged after an installation failure; check earlier updater errors. "
+                    + "No post-exit helper is used on Linux.", true);
+            return;
+        }
         try {
             // This helper contains only JDK references, not Forge/Minecraft or the loaded Lattice JAR.
             Path directory = prepared.staged().getParent();
@@ -107,9 +101,25 @@ public final class AutoUpdater {
                     prepared.originalHash(), prepared.updateHash());
             process.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(directory.resolve("updater.log").toFile()));
             process.start();
-            Lattice.LOG.info("Lattice updater will replace the JAR after exit; previous JAR retained in {}", directory);
+            report(target, "Lattice updater helper started for " + prepared.version()
+                    + "; will replace the JAR after exit and keep a verified backup in " + directory, false);
         } catch (Exception failure) {
-            Lattice.LOG.warn("Lattice update was not installed; installed JAR unchanged: {}", failure.getMessage());
+            report(target, "Lattice updater helper could not start; installed JAR unchanged: " + failure, true);
+        }
+    }
+
+    private static void report(Path target, String message, boolean warning) {
+        // Log4j may already be shutting down when our exit hook runs; retain a separate diagnostic log.
+        if (warning) Lattice.LOG.warn("{}", message);
+        else Lattice.LOG.info("{}", message);
+        try {
+            Path directory = target.getParent().resolve(".lattice-updates");
+            Files.createDirectories(directory);
+            if (!directory.equals(directory.toRealPath())) throw new IOException("Invalid update log directory");
+            Files.writeString(directory.resolve("updater.log"), Instant.now() + " " + message + System.lineSeparator(),
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS);
+        } catch (Exception failure) {
+            Lattice.LOG.warn("Could not write Lattice updater.log: {}", failure.toString());
         }
     }
 

@@ -174,13 +174,22 @@ manifest. The release and compiled JAR must exist: ordinary branch pushes and so
 updates. The Release workflow builds and publishes the asset; builds from 1.0.4 onward
 include the required manifest. Clients and servers enable this setting independently.
 
-Verified updates are staged under `mods/.lattice-updates` without altering the running mod. When the process
-shuts down, a helper waits for the game/server JVM to exit, checks the old and new file hashes again, keeps
-the old JAR as a `.bak` there and replaces it atomically. This also handles Windows' loaded-JAR locks.
-The installed filename stays the same; its internal mod version changes on the next launch. No forced
-shutdown or automatic restart occurs. Offline/rate-limited checks, invalid downloads or unsafe replacement
-conditions leave the current JAR untouched. Check the game log and `mods/.lattice-updates/updater.log` for
-results. Allow shutdown to finish before restarting; process supervisors must allow the helper to finish.
+Verified updates are staged under `mods/.lattice-updates`. On Linux, Lattice checks both hashes again,
+keeps and verifies a `.bak` of the old JAR there, and atomically replaces the installed file while running.
+Forge continues reading its already-open old archive; the new version activates on the next launch.
+This works with Pterodactyl/container shutdowns because no helper needs to survive the server process.
+Replacement never truncates or deletes the installed JAR first. Later checks use the version/hash now on
+disk, so they can install subsequent releases without overwriting a manual replacement.
+
+On other platforms, a helper waits for the game/server JVM to exit before performing the same verified
+backup and atomic replacement, allowing Windows' loaded-JAR locks to clear. Allow this helper to finish
+before restarting. The installed filename stays the same, even if it contains an older version number.
+No forced shutdown or automatic restart occurs. Offline/rate-limited checks, invalid downloads or unsafe
+replacement conditions leave the installed JAR untouched. Check the game log and the timestamped
+`mods/.lattice-updates/updater.log` for download, install and failure messages. An installation failure
+retains the verified download for a retry on the next check in that session.
+
+Servers on older builds need a one-time manual upgrade to 1.0.8 or later to get the Linux installer fix.
 
 To roll back with the game/server stopped, replace the Lattice JAR with the desired `.bak` file and disable
 automatic updates. Other mods and world data are never replaced by the updater.

@@ -1,3 +1,15 @@
+## 1.0.8
+
+- On Linux, atomically install verified automatic updates while the game/server is running, so
+  Pterodactyl and other containers do not need an updater helper to survive shutdown. The running mod
+  continues using its loaded JAR; the installed update activates on the next launch.
+- Keep a verified backup before replacement and track the version/hash now on disk across two-hour
+  checks. Retry a pending installation after failure without needing to download it again that session.
+- Write timestamped updater startup, download, installation and failure messages to
+  `mods/.lattice-updates/updater.log`, including when the main logger has shut down.
+- Retain the post-exit helper on other platforms for loaded-JAR locks. Automatic updates remain off
+  by default; protocol 9, optional installation and independent client/server updates are unchanged.
+
 ## 1.0.7
 
 - Resolve every controller attached to a shared GregTech multiblock input hatch/bus, including
