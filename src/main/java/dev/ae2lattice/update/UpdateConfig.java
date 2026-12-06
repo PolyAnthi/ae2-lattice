@@ -12,7 +12,9 @@ public final class UpdateConfig {
         var builder = new ForgeConfigSpec.Builder();
         builder.push("updates");
         ENABLED = builder.comment("Automatically download stable Forge 1.20.1 releases from PolyAnthi/ae2-lattice.",
-                        "Checks at startup, every 2 hours, and at shutdown (up to 20 seconds). Installs after this process exits.",
+                        "Checks at startup, every 2 hours, and at shutdown (up to 20 seconds).",
+                        "Linux: atomically installs verified updates while running; the new version activates on next launch.",
+                        "Other platforms: a helper installs after this process exits to allow loaded-JAR locks to clear.",
                         "Applies independently to this client or dedicated server; keeps a backup of the old JAR.",
                         "Off by default. Enabling takes effect on next launch.",
                         "Client join notices have a separate updates.notifyOnJoin setting in ae2lattice-client.toml.")

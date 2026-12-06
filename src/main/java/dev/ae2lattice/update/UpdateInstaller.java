@@ -7,25 +7,28 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
 
-/** Standalone JDK-only helper, copied outside the loaded JAR so Windows can release its file lock. */
+/** Atomic installer; also a standalone JDK-only helper for platforms with loaded-JAR locks. */
 public final class UpdateInstaller {
     public static void main(String[] args) {
         try {
             if (args.length != 5) throw new IOException("Invalid update arguments");
             long parent = Long.parseLong(args[0]);
             if (parent == ProcessHandle.current().pid()) throw new IOException("Cannot wait for self");
+            System.out.println(Instant.now() + " Lattice updater helper started; waiting for process " + parent);
             var process = ProcessHandle.of(parent);
             if (process.isPresent()) process.get().onExit().get(180, TimeUnit.SECONDS);
+            System.out.println(Instant.now() + " Parent exited; verifying and installing Lattice update");
             Path target = Path.of(args[1]), staged = Path.of(args[2]);
             // Allow brief antivirus/launcher locks to clear after the game JVM exits.
             IOException failure = null;
             for (int attempt = 0; attempt < 30; attempt++) {
                 try {
                     install(target, staged, args[3], args[4]);
-                    System.out.println("Lattice update installed: " + target.getFileName());
+                    System.out.println(Instant.now() + " Lattice update installed: " + target.getFileName());
                     return;
                 } catch (java.nio.file.FileSystemException locked) {
                     failure = locked;
@@ -34,7 +37,7 @@ public final class UpdateInstaller {
             }
             throw failure;
         } catch (Exception failure) {
-            System.err.println("Lattice update not installed: " + failure.getMessage());
+            System.err.println(Instant.now() + " Lattice update not installed: " + failure);
             System.exit(1);
         }
     }
@@ -57,6 +60,9 @@ public final class UpdateInstaller {
         if (!Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) Files.copy(target, backup);
         if (!Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS) || !originalHash.equals(digest(backup))) {
             throw new IOException("Could not verify the backup; keeping the installed JAR");
+        }
+        if (!originalHash.equals(digest(target)) || !updateHash.equals(digest(staged))) {
+            throw new IOException("Installed or staged JAR changed while verifying the backup");
         }
         // Never remove the installed JAR first. Unsupported atomic replacement leaves it untouched.
         Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

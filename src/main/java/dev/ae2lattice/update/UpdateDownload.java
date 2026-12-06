@@ -10,7 +10,7 @@ import java.util.Optional;
 
 import com.google.gson.JsonParser;
 
-/** Download/validation has no authority to replace the loaded mod. Installation happens after exit. */
+/** Download/validation only stages files; UpdateSession decides when verified updates can be installed. */
 final class UpdateDownload {
     static final URI RELEASES = URI.create("https://api.github.com/repos/" + UpdateRelease.REPOSITORY + "/releases?per_page=100");
     interface Fetcher { byte[] get(URI uri, long limit) throws IOException; }
@@ -32,7 +32,7 @@ final class UpdateDownload {
             throw new IOException("Updater requires a regular installed JAR");
         }
         target = target.toRealPath();
-        if (!originalHash.equals(UpdateInstaller.digest(target))) throw new IOException("Installed JAR changed since startup");
+        if (!originalHash.equals(UpdateInstaller.digest(target))) throw new IOException("Installed JAR changed outside the updater");
         var release = find(current, fetcher);
         if (release.isEmpty()) return Optional.empty();
         var selected = release.get();
