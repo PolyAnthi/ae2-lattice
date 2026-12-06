@@ -50,9 +50,9 @@ public final class EmiRecipeView {
         CACHE.clear();
     }
 
-    /** The override belongs to this machine and this draw call, even when the recipe box is cached by ID. */
+    /** Both overrides belong to this draw call, even when different machines share a cached recipe ID. */
     public static void render(ClientTooltipComponent box, MachineInfo machine, Font font, int x, int y, GuiGraphics g) {
-        try (var progress = RecipeProgress.forMachine(machine)) {
+        try (var progress = RecipeProgress.forMachine(machine); var tier = RecipeMachine.forMachine(machine)) {
             box.renderImage(font, x, y, g);
         }
     }

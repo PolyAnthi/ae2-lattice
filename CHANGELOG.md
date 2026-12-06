@@ -1,3 +1,14 @@
+## 1.0.9
+
+- Select the reported machine's tier in GregTech EMI hover cards instead of always using the recipe's
+  minimum tier. For example, an LV recipe running in an HV machine now opens the HV overclock preview.
+- Read the tier from the machine item's definition already available on the client. Scope the selection
+  to each Lattice hover so machines sharing a recipe do not affect each other or ordinary EMI browsing.
+- Keep the recipe default for unknown/untiered machines, including multiblocks whose energy hatch tier
+  cannot be determined from their item. Progress still follows the server snapshot; energy and duration
+  inside the card use GregTech's overclock preview, not additional live machine telemetry.
+- Client-only fix; no server update or protocol change is required. EMI and GregTech remain optional.
+
 ## 1.0.8
 
 - On Linux, atomically install verified automatic updates while the game/server is running, so
