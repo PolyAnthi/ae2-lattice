@@ -10,12 +10,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
+import appeng.api.implementations.blockentities.IChestOrDrive;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.IGrid;
 import appeng.parts.AEBasePart;
@@ -27,8 +29,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SmokerBlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 /**
@@ -38,24 +44,41 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 public final class MachineResolver {
 
     public record Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name,
-            boolean requiresRecipeMatch) {
-        Target ambiguous() { return new Target(pos, dim, icon, name, true); }
+            boolean requiresRecipeMatch, @Nullable RecipeType<?> directType) {
+        public Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, boolean requiresRecipeMatch) {
+            this(pos, dim, icon, name, requiresRecipeMatch, null);
+        }
+
+        Target ambiguous() { return new Target(pos, dim, icon, name, true, directType); }
     }
 
     public static List<Target> resolve(ICraftingProvider provider) {
+        return discover(provider).targets();
+    }
+
+    record Discovery(List<Target> targets, boolean stockingRoute) {}
+
+    static Discovery discover(ICraftingProvider provider) {
         var out = new ArrayList<Target>(2);
+        var stocking = new StockingLinks();
         try {
             if (provider instanceof PatternProviderLogic ppl) {
                 var host = ((PatternProviderLogicAccessor) (Object) ppl).ae2lattice$getHost();
                 BlockEntity be = host.getBlockEntity();
-                if (be == null || be.getLevel() == null) return out;
+                if (be == null || be.getLevel() == null) return new Discovery(out, false);
                 Level level = be.getLevel();
                 BlockPos pos = be.getBlockPos();
                 var routes = new ArrayList<Route>();
                 for (Direction dir : host.getTargets()) {
                     routes.add(new Route(level, pos.relative(dir), dir.getOpposite(), null, false));
                 }
-                out.addAll(followRoutes(routes, ppl.getGrid()));
+                var providerGrid = ppl.getGrid();
+                var subnets = new LinkedHashSet<IGrid>();
+                out.addAll(followRoutes(routes, providerGrid, subnets));
+                // Preserve normal destinations even if an optional stocking integration fails.
+                if (providerGrid != null) {
+                    for (var subnet : subnets) stocking.visit(subnet, providerGrid);
+                }
             } else {
                 // Non-AE2 providers, e.g. GregTech's ME Pattern Buffer (a multiblock part).
                 var lvl = invoke(provider, "getLevel");
@@ -68,14 +91,17 @@ public final class MachineResolver {
         } catch (Throwable ignored) {
             // never let observation break crafting
         }
-        return uniqueTargets(out);
+        // Pulling from a grid never proves which controller took a dispatch, even if just one
+        // is connected during this tick. Keep these candidates out of dedicated-route detection.
+        out.addAll(stocking.targets());
+        return new Discovery(uniqueTargets(out), stocking.maySwitch());
     }
 
     private record Route(Level level, BlockPos pos, Direction face, @Nullable Component name, boolean shared) {}
     private record RouteKey(ResourceKey<Level> dimension, BlockPos pos, Direction face) {}
 
     /** Follow transport parts before inspecting the endpoint, including nested tunnels and subnet buses. */
-    private static List<Target> followRoutes(List<Route> starts, @Nullable IGrid providerGrid) {
+    private static List<Target> followRoutes(List<Route> starts, @Nullable IGrid providerGrid, Set<IGrid> subnets) {
         var pending = new ArrayDeque<>(starts);
         var visited = new HashSet<RouteKey>();
         var out = new ArrayList<Target>();
@@ -94,6 +120,9 @@ public final class MachineResolver {
             }
             // Their pattern/return inventories are not evidence of a processing destination.
             if (ProviderFilter.isProviderHost(candidate) || ProviderFilter.isProviderHost(be)) continue;
+            // MegaCells ME Cell Docks implement AE2's drive API. A cell buffers ingredients for
+            // the subnet and should never be mistaken for a processor via a sided inventory.
+            if (candidate instanceof IChestOrDrive) continue;
             if (candidate instanceof AEBasePart part && P2PLinks.isTransport(part)) {
                 var outputs = P2PLinks.outputs(part);
                 if (outputs.isEmpty()) complete = false;
@@ -105,6 +134,7 @@ public final class MachineResolver {
                 var node = host.getActionableNode();
                 var grid = node == null ? null : node.getGrid();
                 if (grid != null && grid != providerGrid) {
+                    if (!subnets.add(grid)) continue;
                     var name = customName(candidate);
                     if (name == null) name = route.name();
                     for (var type : grid.getMachineClasses()) {
@@ -124,16 +154,30 @@ public final class MachineResolver {
                     || be.getCapability(ForgeCapabilities.FLUID_HANDLER, route.face()).isPresent()
                     || appeng.api.implementations.blockentities.ICraftingMachine.of(level, route.pos(), route.face(), be) != null;
             if (!accepts) continue;
-            var machines = resolveMachine(invoke(be, "getMetaMachine"), route.pos(), level::isLoaded,
+            var meta = invoke(be, "getMetaMachine");
+            var machines = resolveMachine(meta, route.pos(), level::isLoaded,
                     pos -> describe(level, pos));
             complete &= machines.complete();
+            var directType = directRecipeType(route.shared(), be, meta);
             for (var target : machines.targets()) {
                 if (ProviderFilter.isProviderIcon(target.icon())) continue;
                 out.add(new Target(target.pos(), target.dim(), target.icon(),
-                        route.name() != null ? route.name() : target.name(), route.shared()));
+                        route.name() != null ? route.name() : target.name(), route.shared(), directType));
             }
         }
         return resolvedTargets(out, complete);
+    }
+
+    /** An adjacent inventory or a hatch leading to a controller isn't a direct processor. */
+    @Nullable
+    static RecipeType<?> directRecipeType(boolean shared, @Nullable BlockEntity be, @Nullable Object meta) {
+        if (shared) return null;
+        if (be instanceof appeng.blockentity.crafting.MolecularAssemblerBlockEntity) return RecipeType.CRAFTING;
+        if (be instanceof BlastFurnaceBlockEntity) return RecipeType.BLASTING;
+        if (be instanceof SmokerBlockEntity) return RecipeType.SMOKING;
+        if (be instanceof AbstractFurnaceBlockEntity) return RecipeType.SMELTING;
+        if (method(meta, "getControllers").isPresent() || method(meta, "getRecipeLogic").isEmpty()) return null;
+        return invoke(meta, "getRecipeType") instanceof RecipeType<?> type ? type : null;
     }
 
     private static boolean enqueueFacing(ArrayDeque<Route> pending, AEBasePart part, @Nullable Component name) {
@@ -144,12 +188,17 @@ public final class MachineResolver {
         return true;
     }
 
-    /** A fully resolved route to one controller is a destination even before its recipe starts. */
+    /** A single resolved destination is dedicated. A bank of like processors on the provider's own
+     * faces can be previewed before dispatch, but sending a pattern doesn't tell us which one took it. */
     static List<Target> resolvedTargets(List<Target> targets, boolean complete) {
         var unique = uniqueTargets(targets);
-        if (!complete || unique.size() != 1) return unique.stream().map(Target::ambiguous).toList();
-        var only = unique.get(0);
-        return List.of(new Target(only.pos(), only.dim(), only.icon(), only.name(), false));
+        if (complete && unique.size() == 1) {
+            var only = unique.get(0);
+            return List.of(new Target(only.pos(), only.dim(), only.icon(), only.name(), false));
+        }
+        var direct = unique.stream().map(Target::directType).filter(java.util.Objects::nonNull).toList();
+        if (complete && direct.size() >= 2 && direct.stream().distinct().count() == 1) return unique;
+        return unique.stream().map(t -> new Target(t.pos(), t.dim(), t.icon(), t.name(), true)).toList();
     }
 
     static List<Target> uniqueTargets(List<Target> targets) {
@@ -164,7 +213,7 @@ public final class MachineResolver {
                 : new ArrayList<>(unique.values());
     }
 
-    private static Target describe(Level level, BlockPos pos) {
+    static Target describe(Level level, BlockPos pos) {
         var state = level.getBlockState(pos);
         ItemStack icon;
         try {
@@ -197,16 +246,16 @@ public final class MachineResolver {
 
     /** A shared GT hatch can belong to several controllers. Resolve all of them before deciding
      * whether the route is dedicated; each controller's own active recipe is probed by SnapshotBuilder. */
-    static MachineTargets resolveMachine(@Nullable Object machine, BlockPos fallback, Predicate<BlockPos> loaded,
+    static MachineTargets resolveMachine(@Nullable Object machine, @Nullable BlockPos fallback, Predicate<BlockPos> loaded,
             Function<BlockPos, Target> describe) {
         var positions = new LinkedHashSet<BlockPos>();
         boolean complete = true;
         if (method(machine, "getControllers").isEmpty()) {
-            positions.add(fallback); // Ordinary machines and optional integrations without multiblock parts.
+            if (fallback != null) positions.add(fallback); // Pull-only inputs have no standalone destination.
         } else {
             var controllers = invoke(machine, "getControllers");
             if (!(controllers instanceof Collection<?> list)) return new MachineTargets(List.of(), false);
-            if (list.isEmpty()) positions.add(fallback);
+            if (list.isEmpty() && fallback != null) positions.add(fallback);
             for (var controller : list) {
                 Object self = invoke(controller, "self");
                 Object pos = invoke(self != null ? self : controller, "getPos");

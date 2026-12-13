@@ -5,11 +5,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
 import appeng.api.stacks.AEItemKey;
+import net.minecraft.server.MinecraftServer;
 import appeng.api.stacks.AEKey;
 import net.minecraft.world.item.ItemStack;
 import appeng.api.stacks.GenericStack;
@@ -27,6 +29,7 @@ import dev.ae2lattice.net.SnapshotData.PatternInfo;
 import dev.ae2lattice.net.SnapshotData.PatternState;
 
 final class SnapshotBuilder {
+    private static final int MAX_MACHINES = 8;
 
     @Nullable
     static SnapshotData build(@Nullable CraftingCPUCluster cpu, ServerHooks.Subscription sub) {
@@ -104,7 +107,7 @@ final class SnapshotBuilder {
             if (pt.machines.values().removeIf(machine -> dev.ae2lattice.ProviderFilter.isProviderIcon(machine.icon))) {
                 pt.lastScanTick = Long.MIN_VALUE / 2;
             }
-            if ((pt.machines.isEmpty() && now - pt.lastScanTick > 100) || now - pt.lastScanTick > 1200) {
+            if (pt.needsScan(now, inMachines)) {
                 pt.lastScanTick = now;
                 scanProviders(cpu, pt);
             }
@@ -116,22 +119,16 @@ final class SnapshotBuilder {
 
             // Ask each machine about itself. Nothing here is estimated.
             var machines = new ArrayList<MachineInfo>();
-            for (var entry : pt.machines.entrySet()) {
-                var m = entry.getValue();
-                var r = readings.computeIfAbsent(entry.getKey(), key -> MachineProbe.probe(server, m.dim, m.pos));
-                var target = targetOf(pt, r);
-                if (!m.include(target, r.identity() != null)) continue;
-                if (target == SnapshotData.Target.THIS_STEP && inMachines > 0 && !otherCpuFirst) m.used = true;
-                if (machines.size() >= 8) continue; // Same wire/display bound, applied after matching.
+            for (var observed : visibleMachines(pt, remainingRuns, inMachines, otherCpuFirst, readings, server)) {
+                var m = observed.slot();
+                var r = observed.reading();
+                var target = observed.target();
                 var state = r.state();
                 var prov = m.provider.get();
                 // The pattern provider holding items it couldn't insert is a fact about the provider, not a guess.
                 if ((state == MachineState.IDLE || state == MachineState.UNKNOWN) && prov != null && prov.isBusy()) {
                     state = MachineState.INPUT_FULL;
                 }
-                // The machine may be running exactly this recipe - but if AE2 gives the result to another CPU
-                // first, it's not working for *this* CPU.
-                if (inMachines == 0 || otherCpuFirst) target = SnapshotData.Target.OTHER;
                 var busyWith = ItemStack.EMPTY;
                 if (target == SnapshotData.Target.OTHER) {
                     if (!r.making().isEmpty()) busyWith = new ItemStack(r.making().iterator().next());
@@ -205,6 +202,44 @@ final class SnapshotBuilder {
         return result;
     }
 
+    record ObservedMachine(PatternTrack.MachineSlot slot, MachineProbe.Reading reading, SnapshotData.Target target) {}
+
+    /** When a toggle moves work to a new EBF, earlier confirmed but idle machines must not
+     * hide it behind the eight-entry display limit. Only read inventories for the final list. */
+    static List<ObservedMachine> visibleMachines(PatternTrack pt, long remainingRuns, long inMachines,
+            boolean otherCpuFirst, Map<String, MachineProbe.Reading> readings, @Nullable MinecraftServer server) {
+        if (pt.machines.isEmpty()) return List.of();
+        var selected = new ArrayList<ObservedMachine>();
+        int running = 0;
+        for (var entry : pt.machines.entrySet()) {
+            var slot = entry.getValue();
+            var r = readings.computeIfAbsent(entry.getKey(), key -> MachineProbe.probe(server, slot.dim, slot.pos));
+            var target = visibleTarget(pt, slot, r, remainingRuns, inMachines, otherCpuFirst);
+            if (target == null) continue;
+            boolean workingHere = target == SnapshotData.Target.THIS_STEP && r.state() == MachineState.WORKING;
+            int index = workingHere ? running : selected.size();
+            if (index >= MAX_MACHINES) continue;
+            if (selected.size() == MAX_MACHINES) selected.remove(MAX_MACHINES - 1);
+            selected.add(index, new ObservedMachine(slot, r, target));
+            if (workingHere) running++;
+        }
+        return selected;
+    }
+
+    /** Keep the machine's live reading for hover, but never credit another recipe's work to a waiting step. */
+    @Nullable
+    static SnapshotData.Target visibleTarget(PatternTrack pt, PatternTrack.MachineSlot slot, MachineProbe.Reading r,
+            long remainingRuns, long inMachines, boolean otherCpuFirst) {
+        var target = targetOf(pt, r);
+        boolean preview = slot.directPreview && remainingRuns > 0 && inMachines == 0
+                && r.state() != MachineState.UNKNOWN && r.state() != MachineState.UNLOADED;
+        if (!slot.include(target, r.identity() != null) && !preview) return null;
+        // Even a matching recipe can be serving a different CPU.
+        if (inMachines == 0 || otherCpuFirst) return SnapshotData.Target.OTHER;
+        if (target == SnapshotData.Target.THIS_STEP && inMachines > 0) slot.used = true;
+        return target;
+    }
+
     /**
      * Prefer the full consumed-input/primary-output identity. The older output/input-only evidence remains
      * a fallback for dedicated destinations, but cannot confirm a shared-subnet candidate.
@@ -250,9 +285,11 @@ final class SnapshotBuilder {
     private static void scanProviders(CraftingCPUCluster cpu, PatternTrack pt) {
         var grid = cpu.getGrid();
         if (grid == null || !(grid.getCraftingService() instanceof CraftingService cs)) return;
+        // Rebuild previews from current faces without forgetting actual recipe evidence.
+        for (var slot : pt.machines.values()) slot.directPreview = false;
         int n = 0;
         for (var provider : cs.getProviders(pt.details)) {
-            for (var t : MachineResolver.resolve(provider)) pt.addMachine(t, provider, false);
+            pt.observeProvider(provider, false);
             if (++n >= 4) break;
         }
     }

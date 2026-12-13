@@ -1,3 +1,23 @@
+## 1.0.11
+
+- Find GregTech ME Stocking Input Buses and Hatches on an interface subnet, including a second
+  interface exposed to a Storage Bus on the consuming network. Recheck active jobs as toggle buses
+  switch which controllers can pull ingredients.
+- Treat MegaCells ME Cell Docks as storage buffers. They stay out of machine lists and counts.
+- Show the controller after its running recipe matches the pattern. A shared bus or a second hatch
+  does not count the same EBF twice, and the AE2 outstanding amount stays per pattern.
+- Prioritize machines running the current step so earlier idle controllers cannot fill the eight
+  available slots and hide the EBF taking the next turn.
+- Update the server for this fix. Protocol 9 and optional installation on either side are unchanged.
+
+## 1.0.10
+
+- Show directly connected machines of the same recipe type while a pattern is still to do. For example,
+  an HV Machine Hull can show both assemblers busy making cables. Hover shows their current work.
+- Keep the hull's count and progress separate. Once AE2 sends the pattern, only confirmed machines
+  remain associated. Shared subnets, P2P routes and multiblock hatches keep their existing checks.
+- Update the server for this fix. Older Lattice clients can display the preview using protocol 9.
+
 ## 1.0.9
 
 - Select the reported machine's tier in GregTech EMI hover cards instead of always using the recipe's

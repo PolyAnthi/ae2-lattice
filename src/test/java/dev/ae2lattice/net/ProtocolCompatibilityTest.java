@@ -12,10 +12,40 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class ProtocolCompatibilityTest {
+    @Test
+    public void waitingStepCanPreviewBusyAssemblersWithoutTakingTheirProgressOnEitherClient() {
+        var data = currentSnapshot(0);
+        var cables = new ResourceLocation("gtceu", "cables");
+        var machines = List.of(1, 2).stream().map(x -> new SnapshotData.MachineInfo(
+                new BlockPos(x, 64, 0), new ResourceLocation("minecraft", "overworld"),
+                null, Component.literal("Assembler"), SnapshotData.MachineState.WORKING, x * 20, 100, null,
+                SnapshotData.Target.OTHER, null, List.of(), List.of(), cables)).toList();
+        data.states = List.of(new SnapshotData.PatternState(3, 1, 0, 0, machines, null));
+        var buffer = emptyItemsBuffer();
+        try {
+            data.write(buffer);
+            var old = dev.ae2lattice.net.legacy.SnapshotData.read(buffer);
+            var step = old.states.get(0);
+            assertEquals(1, step.remainingRuns());
+            assertEquals(0, step.inMachines());
+            assertEquals(2, step.machines().size());
+            assertTrue(step.machines().stream().allMatch(m -> cables.equals(m.recipeId())));
+            assertNull(step.progressing());
+            assertEquals(0, buffer.readableBytes());
+            buffer.clear();
+            old.write(buffer);
+            var current = SnapshotData.read(buffer);
+            assertEquals(data.states, current.states);
+            assertNull(current.states.get(0).progressing());
+            assertEquals(0, buffer.readableBytes());
+        } finally { buffer.release(); }
+    }
+
     @Test
     public void sharedControllersKeepIndependentProgressAndOneCountAcrossOldAndNewClients() {
         var data = currentSnapshot(4);

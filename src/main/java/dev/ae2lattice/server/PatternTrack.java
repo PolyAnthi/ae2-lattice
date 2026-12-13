@@ -23,6 +23,7 @@ public final class PatternTrack {
     public final IPatternDetails details;
     final Map<String, MachineSlot> machines = new LinkedHashMap<>();
     long lastScanTick = Long.MIN_VALUE / 2;
+    boolean stockingRoute;
     /** Last time output came back (or when the current wait started). Measured, not estimated. */
     long lastOutputTick;
 
@@ -33,8 +34,10 @@ public final class PatternTrack {
         final Component name;
         WeakReference<ICraftingProvider> provider;
         boolean requiresRecipeMatch;
+        /** A possible destination before dispatch, never evidence for usage or another CPU. */
+        boolean directPreview;
         boolean confirmed;
-        /** A dispatch to an ambiguous subnet does not mark every destination as used. */
+        /** A dispatch with multiple possible destinations does not mark every one as used. */
         boolean used;
 
         MachineSlot(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, ICraftingProvider provider,
@@ -65,6 +68,19 @@ public final class PatternTrack {
         lastOutputTick = now;
     }
 
+    boolean needsScan(long now, long inMachines) {
+        long elapsed = now - lastScanTick;
+        // Toggle buses can connect a new input after dispatch. Only poll active work on these routes.
+        return (stockingRoute && inMachines != 0 && elapsed >= 20)
+                || (machines.isEmpty() && elapsed > 100) || elapsed > 1200;
+    }
+
+    void observeProvider(ICraftingProvider provider, boolean dispatched) {
+        var routes = MachineResolver.discover(provider);
+        stockingRoute |= routes.stockingRoute();
+        for (var route : routes.targets()) addMachine(route, provider, dispatched);
+    }
+
     void addMachine(MachineResolver.Target t, ICraftingProvider provider, boolean used) {
         if (dev.ae2lattice.ProviderFilter.isProviderIcon(t.icon())) return;
         String k = t.dim().location() + "@" + t.pos().asLong();
@@ -76,6 +92,7 @@ public final class PatternTrack {
             slot.provider = new WeakReference<>(provider);
             slot.requiresRecipeMatch &= t.requiresRecipeMatch();
         }
+        slot.directPreview |= t.directType() != null;
         slot.used |= used && !t.requiresRecipeMatch();
     }
 }
