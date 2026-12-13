@@ -51,6 +51,10 @@ connects, which machine is working on it, and what that machine is actually doin
     recipe's outstanding count. This needs a server update and works with older Lattice clients.
   - Furnaces, blast furnaces, smokers: cooking progress, no fuel, output full
   - AE2 Molecular Assemblers: crafting progress, no power
+  - When a pattern provider directly touches several machines of the same recipe type, a to-do step
+    can show them even while they run other recipes. Click `+N` to inspect the other possible destinations.
+    Once the step has work in flight, only confirmed machines from that group stay listed. This requires
+    Lattice 1.0.10 or later on the server and works with older clients.
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.
     A fully resolved route to one controller shows its destination before the recipe starts, including
     a dedicated EBF subnet with several input buses/hatches. Multiple destinations still need recipe evidence.

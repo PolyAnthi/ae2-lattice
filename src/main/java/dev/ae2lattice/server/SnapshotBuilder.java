@@ -119,9 +119,8 @@ final class SnapshotBuilder {
             for (var entry : pt.machines.entrySet()) {
                 var m = entry.getValue();
                 var r = readings.computeIfAbsent(entry.getKey(), key -> MachineProbe.probe(server, m.dim, m.pos));
-                var target = targetOf(pt, r);
-                if (!m.include(target, r.identity() != null)) continue;
-                if (target == SnapshotData.Target.THIS_STEP && inMachines > 0 && !otherCpuFirst) m.used = true;
+                var target = visibleTarget(pt, m, r, remainingRuns, inMachines, otherCpuFirst);
+                if (target == null) continue;
                 if (machines.size() >= 8) continue; // Same wire/display bound, applied after matching.
                 var state = r.state();
                 var prov = m.provider.get();
@@ -129,9 +128,6 @@ final class SnapshotBuilder {
                 if ((state == MachineState.IDLE || state == MachineState.UNKNOWN) && prov != null && prov.isBusy()) {
                     state = MachineState.INPUT_FULL;
                 }
-                // The machine may be running exactly this recipe - but if AE2 gives the result to another CPU
-                // first, it's not working for *this* CPU.
-                if (inMachines == 0 || otherCpuFirst) target = SnapshotData.Target.OTHER;
                 var busyWith = ItemStack.EMPTY;
                 if (target == SnapshotData.Target.OTHER) {
                     if (!r.making().isEmpty()) busyWith = new ItemStack(r.making().iterator().next());
@@ -205,6 +201,20 @@ final class SnapshotBuilder {
         return result;
     }
 
+    /** Keep the machine's live reading for hover, but never credit another recipe's work to a waiting step. */
+    @Nullable
+    static SnapshotData.Target visibleTarget(PatternTrack pt, PatternTrack.MachineSlot slot, MachineProbe.Reading r,
+            long remainingRuns, long inMachines, boolean otherCpuFirst) {
+        var target = targetOf(pt, r);
+        boolean preview = slot.directPreview && remainingRuns > 0 && inMachines == 0
+                && r.state() != MachineState.UNKNOWN && r.state() != MachineState.UNLOADED;
+        if (!slot.include(target, r.identity() != null) && !preview) return null;
+        // Even a matching recipe can be serving a different CPU.
+        if (inMachines == 0 || otherCpuFirst) return SnapshotData.Target.OTHER;
+        if (target == SnapshotData.Target.THIS_STEP && inMachines > 0) slot.used = true;
+        return target;
+    }
+
     /**
      * Prefer the full consumed-input/primary-output identity. The older output/input-only evidence remains
      * a fallback for dedicated destinations, but cannot confirm a shared-subnet candidate.
@@ -250,6 +260,8 @@ final class SnapshotBuilder {
     private static void scanProviders(CraftingCPUCluster cpu, PatternTrack pt) {
         var grid = cpu.getGrid();
         if (grid == null || !(grid.getCraftingService() instanceof CraftingService cs)) return;
+        // Rebuild previews from current faces without forgetting actual recipe evidence.
+        for (var slot : pt.machines.values()) slot.directPreview = false;
         int n = 0;
         for (var provider : cs.getProviders(pt.details)) {
             for (var t : MachineResolver.resolve(provider)) pt.addMachine(t, provider, false);

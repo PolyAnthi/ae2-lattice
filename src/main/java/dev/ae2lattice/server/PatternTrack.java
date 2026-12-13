@@ -33,8 +33,10 @@ public final class PatternTrack {
         final Component name;
         WeakReference<ICraftingProvider> provider;
         boolean requiresRecipeMatch;
+        /** A possible destination before dispatch, never evidence for usage or another CPU. */
+        boolean directPreview;
         boolean confirmed;
-        /** A dispatch to an ambiguous subnet does not mark every destination as used. */
+        /** A dispatch with multiple possible destinations does not mark every one as used. */
         boolean used;
 
         MachineSlot(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, ICraftingProvider provider,
@@ -76,6 +78,7 @@ public final class PatternTrack {
             slot.provider = new WeakReference<>(provider);
             slot.requiresRecipeMatch &= t.requiresRecipeMatch();
         }
+        slot.directPreview |= t.directType() != null;
         slot.used |= used && !t.requiresRecipeMatch();
     }
 }

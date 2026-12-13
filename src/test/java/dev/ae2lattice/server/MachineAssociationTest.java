@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import org.junit.Test;
 
@@ -172,6 +173,98 @@ public class MachineAssociationTest {
         assertTrue("To-do preview must not require a dispatch or current recipe match", slot.include(target, true));
         assertFalse("Previewing a busy destination is not evidence this job used it", slot.used);
         assertFalse(slot.confirmed);
+    }
+
+    @Test
+    public void waitingHullPreviewsBothBusyAssemblersButOnlyTheMatchingOneGetsCreditAfterDispatch() {
+        var job = new JobTrack(null);
+        var hull = job.track(pattern(alloy, 1, stack(input, 2), stack(fluid, 288)));
+        RecipeType<?> assembler = new RecipeType<>() {};
+        var routes = MachineResolver.resolvedTargets(List.of(direct(1, assembler), direct(2, assembler)), true);
+        for (var route : MachineResolver.uniqueTargets(routes)) hull.addMachine(route, null, false);
+        var slots = List.copyOf(hull.machines.values());
+        assertEquals(2, slots.size());
+        var cables = new MachineProbe.Reading(MachineState.WORKING, 50, 100, null, Set.of(), null,
+                List.of(), new ResourceLocation("gtceu", "cables"), identity(new TestKey(), 1, stack(otherInput, 2)));
+        for (var slot : slots) {
+            assertEquals(Target.OTHER, SnapshotBuilder.visibleTarget(hull, slot, cables, 1, job.inMachines(hull), false));
+            assertFalse(slot.confirmed);
+            assertFalse(slot.used);
+        }
+        var peer = new PatternTrack(8, hull.details, 0);
+        peer.addMachine(destination(1, true), null, false);
+        var index = new MachineAssociations();
+        index.add(job);
+        index.inherit(peer);
+        assertFalse(peer.machines.values().iterator().next().confirmed);
+
+        for (var route : routes) hull.addMachine(route, null, true);
+        job.inflight.add(hull.id, alloy, 1);
+        assertTrue(slots.stream().noneMatch(slot -> slot.used));
+        var makingHull = new MachineProbe.Reading(MachineState.WORKING, 2, 40, null, Set.of(), null,
+                List.of(), new ResourceLocation("gtceu", "hull"), identity(alloy, 1, stack(input, 2), stack(fluid, 288)));
+        assertEquals(Target.THIS_STEP, SnapshotBuilder.visibleTarget(hull, slots.get(0), makingHull, 0, 1, false));
+        assertNull(SnapshotBuilder.visibleTarget(hull, slots.get(1), cables, 1, 1, false));
+        assertTrue(slots.get(0).used);
+        assertFalse(slots.get(1).used);
+        assertEquals(1, job.inMachines(hull));
+    }
+
+    @Test
+    public void directPreviewsRequireReadableMachinesAndPendingWorkWithNoOutstandingDispatch() {
+        RecipeType<?> assembler = new RecipeType<>() {};
+        var routes = MachineResolver.resolvedTargets(List.of(direct(1, assembler), direct(2, assembler),
+                destination(3, true), destination(4, false)), true);
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
+        for (var route : routes) track.addMachine(route, null, false);
+        var slots = List.copyOf(track.machines.values());
+        var idle = MachineProbe.Reading.of(MachineState.IDLE, 0, 0, null);
+        assertEquals(Target.OTHER, SnapshotBuilder.visibleTarget(track, slots.get(0), idle, 1, 0, false));
+        assertNull(SnapshotBuilder.visibleTarget(track, slots.get(0), idle, 0, 0, false));
+        assertNull(SnapshotBuilder.visibleTarget(track, slots.get(0), idle, 1, -1, false));
+        assertNull(SnapshotBuilder.visibleTarget(track, slots.get(0), MachineProbe.Reading.UNLOADED, 1, 0, false));
+        assertNull(SnapshotBuilder.visibleTarget(track, slots.get(0), MachineProbe.Reading.UNKNOWN, 1, 0, false));
+        assertNull("Shared route", SnapshotBuilder.visibleTarget(track, slots.get(2), idle, 1, 0, false));
+        assertNull("Ordinary inventory", SnapshotBuilder.visibleTarget(track, slots.get(3), idle, 1, 0, false));
+    }
+
+    @Test
+    public void mixedProcessorsAndIncompleteRoutesDoNotBecomeDirectPreviews() {
+        RecipeType<?> assembler = new RecipeType<>() {};
+        RecipeType<?> mixer = new RecipeType<>() {};
+        var mixed = MachineResolver.resolvedTargets(List.of(direct(1, assembler), direct(2, mixer)), true);
+        var partial = MachineResolver.resolvedTargets(List.of(direct(1, assembler), direct(2, assembler)), false);
+        for (var routes : List.of(mixed, partial)) {
+            assertEquals(2, routes.size());
+            assertTrue(routes.stream().allMatch(t -> t.requiresRecipeMatch() && t.directType() == null));
+        }
+    }
+
+    /** Stand-in for the optional GTCEu machine API. */
+    public record Processor(RecipeType<?> type) {
+        public RecipeType<?> getRecipeType() { return type; }
+        public Object getRecipeLogic() { return this; }
+    }
+
+    @Test
+    public void processorTypeComesFromTheDirectMachineAndNeverFromTransportOrHatches() {
+        RecipeType<?> type = new RecipeType<>() {};
+        var machine = new Processor(type);
+        assertSame(type, MachineResolver.directRecipeType(false, null, machine));
+        assertNull(MachineResolver.directRecipeType(true, null, machine));
+        assertNull(MachineResolver.directRecipeType(false, null, new Object()));
+        var hatch = new Object() {
+            public RecipeType<?> getRecipeType() { return type; }
+            public Object getRecipeLogic() { return this; }
+            public List<?> getControllers() { return List.of(machine); }
+        };
+        assertNull(MachineResolver.directRecipeType(false, null, hatch));
+    }
+
+    private static MachineResolver.Target direct(int x, RecipeType<?> type) {
+        return new MachineResolver.Target(new BlockPos(x, 64, 0), dimension("overworld"),
+                null, Component.literal("Advanced Assembler II"), false,
+                MachineResolver.directRecipeType(false, null, new Processor(type)));
     }
 
     @Test

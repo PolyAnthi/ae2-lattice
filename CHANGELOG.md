@@ -1,3 +1,11 @@
+## 1.0.10
+
+- Show directly connected machines of the same recipe type while a pattern is still to do. For example,
+  an HV Machine Hull can show both assemblers busy making cables. Hover shows their current work.
+- Keep the hull's count and progress separate. Once AE2 sends the pattern, only confirmed machines
+  remain associated. Shared subnets, P2P routes and multiblock hatches keep their existing checks.
+- Update the server for this fix. Older Lattice clients can display the preview using protocol 9.
+
 ## 1.0.9
 
 - Select the reported machine's tier in GregTech EMI hover cards instead of always using the recipe's

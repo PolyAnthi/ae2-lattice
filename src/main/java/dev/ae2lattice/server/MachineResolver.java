@@ -27,8 +27,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SmokerBlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 /**
@@ -38,8 +42,12 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 public final class MachineResolver {
 
     public record Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name,
-            boolean requiresRecipeMatch) {
-        Target ambiguous() { return new Target(pos, dim, icon, name, true); }
+            boolean requiresRecipeMatch, @Nullable RecipeType<?> directType) {
+        public Target(BlockPos pos, ResourceKey<Level> dim, ItemStack icon, Component name, boolean requiresRecipeMatch) {
+            this(pos, dim, icon, name, requiresRecipeMatch, null);
+        }
+
+        Target ambiguous() { return new Target(pos, dim, icon, name, true, directType); }
     }
 
     public static List<Target> resolve(ICraftingProvider provider) {
@@ -124,16 +132,30 @@ public final class MachineResolver {
                     || be.getCapability(ForgeCapabilities.FLUID_HANDLER, route.face()).isPresent()
                     || appeng.api.implementations.blockentities.ICraftingMachine.of(level, route.pos(), route.face(), be) != null;
             if (!accepts) continue;
-            var machines = resolveMachine(invoke(be, "getMetaMachine"), route.pos(), level::isLoaded,
+            var meta = invoke(be, "getMetaMachine");
+            var machines = resolveMachine(meta, route.pos(), level::isLoaded,
                     pos -> describe(level, pos));
             complete &= machines.complete();
+            var directType = directRecipeType(route.shared(), be, meta);
             for (var target : machines.targets()) {
                 if (ProviderFilter.isProviderIcon(target.icon())) continue;
                 out.add(new Target(target.pos(), target.dim(), target.icon(),
-                        route.name() != null ? route.name() : target.name(), route.shared()));
+                        route.name() != null ? route.name() : target.name(), route.shared(), directType));
             }
         }
         return resolvedTargets(out, complete);
+    }
+
+    /** An adjacent inventory or a hatch leading to a controller isn't a direct processor. */
+    @Nullable
+    static RecipeType<?> directRecipeType(boolean shared, @Nullable BlockEntity be, @Nullable Object meta) {
+        if (shared) return null;
+        if (be instanceof appeng.blockentity.crafting.MolecularAssemblerBlockEntity) return RecipeType.CRAFTING;
+        if (be instanceof BlastFurnaceBlockEntity) return RecipeType.BLASTING;
+        if (be instanceof SmokerBlockEntity) return RecipeType.SMOKING;
+        if (be instanceof AbstractFurnaceBlockEntity) return RecipeType.SMELTING;
+        if (method(meta, "getControllers").isPresent() || method(meta, "getRecipeLogic").isEmpty()) return null;
+        return invoke(meta, "getRecipeType") instanceof RecipeType<?> type ? type : null;
     }
 
     private static boolean enqueueFacing(ArrayDeque<Route> pending, AEBasePart part, @Nullable Component name) {
@@ -144,12 +166,17 @@ public final class MachineResolver {
         return true;
     }
 
-    /** A fully resolved route to one controller is a destination even before its recipe starts. */
+    /** A single resolved destination is dedicated. A bank of like processors on the provider's own
+     * faces can be previewed before dispatch, but sending a pattern doesn't tell us which one took it. */
     static List<Target> resolvedTargets(List<Target> targets, boolean complete) {
         var unique = uniqueTargets(targets);
-        if (!complete || unique.size() != 1) return unique.stream().map(Target::ambiguous).toList();
-        var only = unique.get(0);
-        return List.of(new Target(only.pos(), only.dim(), only.icon(), only.name(), false));
+        if (complete && unique.size() == 1) {
+            var only = unique.get(0);
+            return List.of(new Target(only.pos(), only.dim(), only.icon(), only.name(), false));
+        }
+        var direct = unique.stream().map(Target::directType).filter(java.util.Objects::nonNull).toList();
+        if (complete && direct.size() >= 2 && direct.stream().distinct().count() == 1) return unique;
+        return unique.stream().map(t -> new Target(t.pos(), t.dim(), t.icon(), t.name(), true)).toList();
     }
 
     static List<Target> uniqueTargets(List<Target> targets) {
