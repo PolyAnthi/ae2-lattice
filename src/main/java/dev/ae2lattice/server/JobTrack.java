@@ -61,9 +61,7 @@ public final class JobTrack {
         for (var output : d.getOutputs()) {
             if (output != null) inflight.add(pt.id, output.what(), output.amount());
         }
-        for (var t : MachineResolver.resolve(provider)) {
-            pt.addMachine(t, provider, true);
-        }
+        pt.observeProvider(provider, true);
         addEvent(new Event(pt.id, true, null, 1), now);
     }
 

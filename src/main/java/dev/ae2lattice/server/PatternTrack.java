@@ -23,6 +23,7 @@ public final class PatternTrack {
     public final IPatternDetails details;
     final Map<String, MachineSlot> machines = new LinkedHashMap<>();
     long lastScanTick = Long.MIN_VALUE / 2;
+    boolean stockingRoute;
     /** Last time output came back (or when the current wait started). Measured, not estimated. */
     long lastOutputTick;
 
@@ -65,6 +66,19 @@ public final class PatternTrack {
 
     void returned(long now) {
         lastOutputTick = now;
+    }
+
+    boolean needsScan(long now, long inMachines) {
+        long elapsed = now - lastScanTick;
+        // Toggle buses can connect a new input after dispatch. Only poll active work on these routes.
+        return (stockingRoute && inMachines != 0 && elapsed >= 20)
+                || (machines.isEmpty() && elapsed > 100) || elapsed > 1200;
+    }
+
+    void observeProvider(ICraftingProvider provider, boolean dispatched) {
+        var routes = MachineResolver.discover(provider);
+        stockingRoute |= routes.stockingRoute();
+        for (var route : routes.targets()) addMachine(route, provider, dispatched);
     }
 
     void addMachine(MachineResolver.Target t, ICraftingProvider provider, boolean used) {

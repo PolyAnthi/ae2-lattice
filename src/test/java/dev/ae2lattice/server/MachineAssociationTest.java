@@ -1,5 +1,6 @@
 package dev.ae2lattice.server;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -307,6 +308,80 @@ public class MachineAssociationTest {
         assertTrue(slots.get(1).confirmed);
         // The confirmed EBF remains a destination if it later starts another recipe.
         assertTrue(slots.get(1).include(SnapshotBuilder.targetOf(track, first), true));
+    }
+
+    @Test
+    public void roundRobinStockingBusAndHatchOnlyShowControllersRunningTheEncodedRecipe() {
+        var links = new StockingLinks();
+        var first = new Controller(1);
+        var second = new Controller(2);
+        var bus = new SharedHatch(List.of(first, second));
+        var hatch = new SharedHatch(List.of(second));
+        for (var inputPart : List.of(bus, hatch)) {
+            links.addControllers(inputPart, pos -> true, pos -> destination(pos.getX(), false));
+        }
+        var routes = MachineResolver.uniqueTargets(links.targets());
+        assertEquals(2, routes.size());
+        var job = new JobTrack(null);
+        var aluminium = job.track(pattern(alloy, 1, stack(input, 1), stack(fluid, 1000)));
+        for (var route : routes) aluminium.addMachine(route, null, true);
+        job.inflight.add(aluminium.id, alloy, 18);
+        var slots = List.copyOf(aluminium.machines.values());
+        assertTrue(slots.stream().noneMatch(slot -> slot.used || slot.confirmed));
+        var differentGas = new MachineProbe.Reading(MachineState.WORKING, 30, 80, null, Set.of(), null,
+                List.of(), null, identity(alloy, 1, stack(input, 1), stack(otherInput, 1000)));
+        var nitrogen = new MachineProbe.Reading(MachineState.WORKING, 50, 100, null, Set.of(), null,
+                List.of(), null, identity(alloy, 3, stack(input, 3), stack(fluid, 3000)));
+        assertNull(SnapshotBuilder.visibleTarget(aluminium, slots.get(0), differentGas, 2811, 18, false));
+        assertEquals(Target.THIS_STEP, SnapshotBuilder.visibleTarget(aluminium, slots.get(1), nitrogen, 2811, 18, false));
+        assertFalse(slots.get(0).used);
+        assertTrue(slots.get(1).used);
+        assertEquals(18, job.inMachines(aluminium));
+    }
+
+    @Test
+    public void newlyConnectedRunningEbfLeadsTheListEvenAfterEightEarlierTurns() {
+        var track = new PatternTrack(0, pattern(alloy, 1, stack(input, 1), stack(fluid, 1000)), 0);
+        for (int i = 0; i < 9; i++) track.addMachine(destination(i, true), null, false);
+        var readings = new HashMap<String, MachineProbe.Reading>();
+        for (var entry : track.machines.entrySet()) {
+            if (entry.getValue().pos.getX() < 8) {
+                entry.getValue().confirmed = true;
+                readings.put(entry.getKey(), MachineProbe.Reading.of(MachineState.IDLE, 0, 0, null));
+            } else {
+                readings.put(entry.getKey(), new MachineProbe.Reading(MachineState.WORKING, 50, 100, null,
+                        Set.of(), null, List.of(), null, identity(alloy, 1, stack(input, 1), stack(fluid, 1000))));
+            }
+        }
+        var shown = SnapshotBuilder.visibleMachines(track, 2811, 18, false, readings, null);
+        assertEquals(8, shown.size());
+        assertEquals(8, shown.get(0).slot().pos.getX());
+        assertEquals(Target.THIS_STEP, shown.get(0).target());
+        assertEquals(1, shown.stream().filter(m -> m.slot().used).count());
+    }
+
+    @Test
+    public void oneConnectedStockingControllerStillNeedsEvidenceWhileTheNextBranchIsOff() {
+        var links = new StockingLinks();
+        for (Object part : List.of(new SharedHatch(List.of()), new BrokenHatch(), new Object(),
+                new SharedHatch(List.of(new Controller(1), new Controller(2))))) {
+            links.addControllers(part, pos -> pos.getX() == 1, pos -> destination(pos.getX(), false));
+        }
+        var routes = MachineResolver.uniqueTargets(links.targets());
+        assertEquals(1, routes.size());
+        assertTrue(routes.get(0).requiresRecipeMatch());
+        var pattern = new PatternTrack(0, pattern(alloy, 1, stack(input, 1)), 0);
+        pattern.addMachine(routes.get(0), null, true);
+        var slot = pattern.machines.values().iterator().next();
+        assertFalse(slot.used);
+        assertNull(SnapshotBuilder.visibleTarget(pattern, slot, MachineProbe.Reading.UNKNOWN, 1, 0, false));
+        assertNull(SnapshotBuilder.visibleTarget(pattern, slot, MachineProbe.Reading.UNKNOWN, 1, 18, false));
+        pattern.lastScanTick = 100;
+        assertFalse(pattern.needsScan(120, 18));
+        pattern.stockingRoute = true;
+        assertFalse(pattern.needsScan(119, 18));
+        assertTrue(pattern.needsScan(120, 18));
+        assertFalse(pattern.needsScan(120, 0));
     }
 
     @Test

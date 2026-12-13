@@ -58,6 +58,11 @@ connects, which machine is working on it, and what that machine is actually doin
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.
     A fully resolved route to one controller shows its destination before the recipe starts, including
     a dedicated EBF subnet with several input buses/hatches. Multiple destinations still need recipe evidence.
+  - GregTech ME Stocking Input Buses and Hatches can pull from that subnet or from a Storage Bus
+    facing another interface on it. Lattice checks the controllers' running recipes and revisits active
+    routes as toggle buses switch. Ingredients buffered in MegaCells ME Cell Docks can count toward
+    outstanding work before an EBF starts. Only a matching recipe confirms a stocking controller.
+    This needs Lattice 1.0.11 or later on the server.
   - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
     their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
     unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
