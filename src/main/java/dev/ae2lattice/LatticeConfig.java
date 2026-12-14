@@ -25,6 +25,7 @@ public final class LatticeConfig {
     public static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
     public static final ForgeConfigSpec.BooleanValue CLOSE_ON_HIGHLIGHT;
     public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
+    public static final ForgeConfigSpec.IntValue WEB_PORT;
 
     public static final ForgeConfigSpec SERVER_SPEC;
     public static final ForgeConfigSpec.IntValue UPDATE_INTERVAL_TICKS;
@@ -63,6 +64,11 @@ public final class LatticeConfig {
                         "Server versions come from Forge login metadata, including older Lattice servers. Checks are cached for 2 hours.",
                         "Only fetches release metadata; does not enable automatic installation or require a server update.")
                 .define("notifyOnJoin", true);
+        c.pop();
+        c.push("web");
+        WEB_PORT = c.comment("Local browser port. Use 0 to choose a free port automatically.",
+                        "Only starts on this computer when you click Web in Crafting Status. Shift-click Web to stop.")
+                .defineInRange("port", 8765, 0, 65535);
         c.pop();
         CLIENT_SPEC = c.build();
 
