@@ -18,6 +18,7 @@ import net.minecraftforge.event.TickEvent;
 
 /** Client-thread lifecycle. Opening a browser never changes a menu, subscription or craft. */
 final class WebDashboard {
+    private static final WebSnapshot DATA = new WebSnapshot();
     private static LocalWebServer server;
     private static long nextUpdate;
     private static boolean reportedError;
@@ -56,11 +57,15 @@ final class WebDashboard {
             server.close();
             server = null;
         }
+        DATA.icons.clear();
         reportedError = false;
     }
 
     static void clear() {
-        if (server != null) server.publish(WebSnapshot.state("closed").toString());
+        if (server != null) {
+            DATA.icons.clear();
+            server.publish(WebSnapshot.state("closed").toString());
+        }
     }
 
     static void tick(TickEvent.ClientTickEvent event) {
@@ -75,10 +80,13 @@ final class WebDashboard {
             return;
         }
         try {
+            DATA.icons.begin();
             var page = capture(screen, now);
             if (screen.getMenu() instanceof CraftingStatusMenu menu) {
-                WebSnapshot.addCpus(page, menu.cpuList.cpus(), menu.getSelectedCpuSerial());
+                DATA.addCpus(page, menu.cpuList.cpus(), menu.getSelectedCpuSerial());
             }
+            DATA.icons.finish(page);
+            page.addProperty("theme", LatticeConfig.THEME.get().name());
             server.publish(page.toString());
             reportedError = false;
         } catch (RuntimeException | LinkageError error) {
@@ -93,16 +101,16 @@ final class WebDashboard {
         if (!TreeOverlay.isCovering(screen) || !ClientState.serverHasLattice()) {
             if (GridStatus.FIELD == null) return WebSnapshot.state("unsupported");
             try {
-                return WebSnapshot.grid((CraftingStatus) GridStatus.FIELD.get(screen));
+                return DATA.grid((CraftingStatus) GridStatus.FIELD.get(screen));
             } catch (IllegalAccessException inaccessible) {
                 return WebSnapshot.state("unsupported");
             }
         }
         if (!ClientState.receivedSinceSubscribe) return WebSnapshot.state("waiting");
         var model = ClientState.MODEL;
-        if (!model.hasJob) return WebSnapshot.empty(ClientState.lastEmptyReason, ClientState.lastFinished);
+        if (!model.hasJob) return DATA.empty(ClientState.lastEmptyReason, ClientState.lastFinished);
         if (now - model.lastUpdateMs > 10_000) return WebSnapshot.state("waiting");
-        return WebSnapshot.tree(model, Boolean.TRUE.equals(ClientFeatures.suspended));
+        return DATA.tree(model, Boolean.TRUE.equals(ClientFeatures.suspended));
     }
 
     // AE2 merges incremental entries in this private field. Keep this optional for patched AE2 builds.

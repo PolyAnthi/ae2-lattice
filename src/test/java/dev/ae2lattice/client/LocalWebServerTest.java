@@ -33,7 +33,8 @@ public class LocalWebServerTest {
             assertEquals("127.0.0.1", link.getHost());
             String token = link.getFragment();
             assertNotNull(token);
-            for (String path : new String[] { "/", "/dashboard.js", "/dashboard.css", "/logo.png" }) {
+            for (String path : new String[] { "/", "/dashboard.js", "/dashboard.css", "/logo.png",
+                    "/WhoThsFont-Regular.ttf", "/OFL.txt" }) {
                 var response = request(link, path, "GET", null, null);
                 assertEquals(200, response.statusCode());
                 assertFalse(response.body().isBlank());

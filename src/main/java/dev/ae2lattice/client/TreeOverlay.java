@@ -1466,7 +1466,7 @@ public final class TreeOverlay {
             } else {
                 g.blit(AE_STATES, ix, 0, 64, 64, 16, 16, 256, 256);           // storage level icon
                 ix += 16 + 1;
-                String st = formatStorage(cpu.storage());
+                String st = TreeActions.formatStorage(cpu.storage());
                 g.drawString(font, st, ix, 4, ink(TEXT, row), false);
                 ix += font.width(st) + 1;
                 if (cpu.coProcessors() > 0) {
@@ -1494,12 +1494,6 @@ public final class TreeOverlay {
             }, null, cpuTooltipRich(cpu, name)));
             y += 22 + 1;
         }
-    }
-
-    private static String formatStorage(long bytes) {
-        if (bytes >= 1_000_000) return String.format("%.2fM", bytes / 1_000_000.0);
-        if (bytes >= 1_000) return String.format("%.2fK", bytes / 1_000.0);
-        return String.valueOf(bytes);
     }
 
     private static boolean overCpuList(double mx, double my) {

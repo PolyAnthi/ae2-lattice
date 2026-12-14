@@ -38,6 +38,8 @@ final class LocalWebServer implements AutoCloseable {
                 "/", Asset.read("text/html; charset=utf-8", "/ae2lattice-web/index.html"),
                 "/dashboard.css", Asset.read("text/css; charset=utf-8", "/ae2lattice-web/dashboard.css"),
                 "/dashboard.js", Asset.read("text/javascript; charset=utf-8", "/ae2lattice-web/dashboard.js"),
+                "/WhoThsFont-Regular.ttf", Asset.read("font/ttf", "/ae2lattice-web/WhoThsFont-Regular.ttf"),
+                "/OFL.txt", Asset.read("text/plain; charset=utf-8", "/ae2lattice-web/OFL.txt"),
                 "/logo.png", Asset.read("image/png", "/lattice_logo.png"));
         server = HttpServer.create(new InetSocketAddress(HOST, port), 8);
         int boundPort = server.getAddress().getPort();
@@ -67,7 +69,7 @@ final class LocalWebServer implements AutoCloseable {
             response.set("Referrer-Policy", "no-referrer");
             response.set("X-Content-Type-Options", "nosniff");
             response.set("Cross-Origin-Resource-Policy", "same-origin");
-            response.set("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
+            response.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; "
                     + "base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
             var headers = exchange.getRequestHeaders();
             String origin = headers.getFirst("Origin");

@@ -1,3 +1,11 @@
+## 1.0.13
+
+- Match the browser monitor to the in-game crafting screen. Show the CPU list beside the tree,
+  use Lattice's colours and draw square recipe cards, machine strips and right-angled connections.
+- Show item and fluid sprites from the client's loaded resources, used byproducts and the amounts
+  still needed on each connection. Switch between Classic, Dracula and Nord in the browser.
+- Client-only update. Existing protocol 9 servers and the AE2-only grid remain supported.
+
 ## 1.0.12
 
 - Open a read-only crafting monitor in your browser with **Web** on the client. Pan, zoom and

@@ -17,6 +17,12 @@ final class TreeActions {
         return FORMATTING.matcher(text).replaceAll("");
     }
 
+    static String formatStorage(long bytes) {
+        if (bytes >= 1_000_000) return String.format("%.2fM", bytes / 1_000_000.0);
+        if (bytes >= 1_000) return String.format("%.2fK", bytes / 1_000.0);
+        return String.valueOf(bytes);
+    }
+
     static String patternText(PatternInfo pattern) {
         var text = new StringBuilder("Lattice pattern (per craft)\n");
         appendStacks(text, "Inputs", pattern.inputs());

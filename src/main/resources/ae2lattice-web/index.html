@@ -3,121 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Lattice · Crafting monitor</title>
+  <meta name="color-scheme" content="light dark">
+  <title>Crafting Status · Lattice</title>
   <link rel="icon" href="/logo.png">
   <link rel="stylesheet" href="/dashboard.css">
   <script src="/dashboard.js" defer></script>
 </head>
 <body>
-  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></symbol>
-    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-    <symbol id="tree" viewBox="0 0 24 24"><rect x="2" y="3" width="6" height="6" rx="1"/><rect x="2" y="15" width="6" height="6" rx="1"/><rect x="16" y="9" width="6" height="6" rx="1"/><path d="M8 6h4v12H8m4-6h4"/></symbol>
-    <symbol id="rows" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.8M3 12h.8M3 18h.8"/></symbol>
-    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
-    <symbol id="fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
-    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
-    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="cube" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".28" d="m12 2 9 5-9 5-9-5z"/><path fill="currentColor" fill-opacity=".14" d="m3 7 9 5v10l-9-5z"/><path d="M21 7v10l-9 5-9-5V7l9-5zM12 12v10m0-10 9-5M3 7l9 5"/></symbol>
-    <symbol id="recipe" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".18" d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/></symbol>
-    <symbol id="machine" viewBox="0 0 24 24"><path d="M3 20V5h5v8l6-4v4l7-4v11zM7 16h1m4 0h1m4 0h1"/></symbol>
-  </svg>
-  <header>
-    <img src="/logo.png" width="34" height="34" alt="">
-    <strong>Lattice</strong>
-    <span class="subtitle">Crafting monitor</span>
-    <span id="connection" role="status">Connecting</span>
-    <details id="processors" hidden>
-      <summary><svg><use href="#cpu"/></svg><span id="cpu-name"></span><svg><use href="#chevron"/></svg></summary>
-      <section>
-        <h2>Crafting CPUs</h2>
-        <p>Switch CPUs in Minecraft to change the monitored job.</p>
-        <div id="cpu-list"></div>
+  <aside id="processors" class="panel" hidden>
+    <h2>Crafting CPUs</h2>
+    <div id="cpu-list" class="inset" title="Select a CPU in Minecraft to change the monitored job."></div>
+  </aside>
+  <main class="panel">
+    <header>
+      <button id="toggle-cpus" aria-controls="processors" aria-expanded="false" hidden>CPUs</button>
+      <h1>Crafting Status<span id="state" role="status"></span></h1>
+      <div id="output" hidden>
+        <img class="sprite" alt="">
+        <span id="quantity"></span>
+        <span id="output-name"></span>
+        <span id="percent"></span>
+      </div>
+    </header>
+
+    <div id="toolbar">
+      <label class="search" hidden>
+        <input class="inset" id="query" type="search" autocomplete="off" placeholder="Search…" aria-label="Search items and machines" title="Search items and machines (/). Press Enter to step through matches.">
+        <span id="matches" aria-live="polite"></span>
+      </label>
+      <span id="source" hidden>AE2 item counts</span>
+      <div id="zoom" hidden>
+        <button id="out" aria-label="Zoom out" title="Zoom out">−</button>
+        <button id="scale" title="Actual size">100%</button>
+        <button id="in" aria-label="Zoom in" title="Zoom in">+</button>
+      </div>
+      <button id="theme" title="Cycle Classic, Dracula and Nord (T)">Classic</button>
+      <button id="fit-view" title="Fit tree (F)" hidden>Fit</button>
+      <button id="show-list" title="Show counts in a grid (G)" hidden>Grid</button>
+      <button id="show-tree" title="Show the crafting tree (G)" hidden>Tree</button>
+    </div>
+
+    <div id="viewport" class="inset">
+      <section id="empty">
+        <h2 id="message">Connecting to Minecraft…</h2>
+        <p id="hint"></p>
       </section>
-    </details>
-  </header>
-  <main>
-    <section id="empty">
-      <div class="illustration" aria-hidden="true">
-        <svg><use href="#tree"/></svg>
-      </div>
-      <h1 id="message">Connecting to Minecraft…</h1>
-      <p id="hint"></p>
-    </section>
-
-    <section id="job" hidden>
-      <div class="job-icon"><svg><use href="#cube"/></svg></div>
-      <div class="description">
-        <h1 id="output"></h1>
-        <div class="meta">
-          <span id="quantity"></span>
-          <span id="steps"></span>
-          <span id="elapsed"></span>
-          <span id="paused" hidden>Suspended</span>
-        </div>
-      </div>
-      <div id="completion">
-        <div>Job progress <strong id="percent"></strong></div>
-        <progress max="1" aria-label="Job progress"></progress>
-      </div>
-    </section>
-
-    <section id="workspace" hidden>
-      <div id="viewer">
-        <div class="tools">
-          <div id="views" class="group">
-            <button id="show-tree"><svg><use href="#tree"/></svg>Tree</button>
-            <button id="show-list"><svg><use href="#rows"/></svg>List</button>
+      <section id="workspace" hidden>
+        <div id="viewer">
+          <div id="canvas" aria-label="Crafting tree. Drag to pan, scroll to zoom, select a step for details.">
+            <div id="world">
+              <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="cards"></div>
+            </div>
           </div>
-          <span id="source" hidden>AE2 item counts</span>
-          <label class="search">
-            <svg><use href="#search"/></svg>
-            <input id="query" type="search" autocomplete="off" placeholder="Find an item or machine" aria-label="Find an item or machine">
-            <span id="matches" aria-live="polite"></span>
-          </label>
-        </div>
-        <div id="canvas" aria-label="Crafting tree. Drag to pan, scroll to zoom, select a step for details.">
-          <div id="world">
-            <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
-            <div id="cards"></div>
+          <div id="list" hidden>
+            <table>
+              <thead><tr><th>Item or fluid</th><th>Status</th><th>Ready in CPU</th><th>In machine</th><th>To do</th><th id="machine-heading">Machine</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="no-results" hidden>No matching entries</p>
           </div>
         </div>
-        <div id="zoom" class="group">
-          <button id="out" title="Zoom out" aria-label="Zoom out"><svg><use href="#minus"/></svg></button>
-          <button id="scale" title="Actual size">100%</button>
-          <button id="in" title="Zoom in" aria-label="Zoom in"><svg><use href="#plus"/></svg></button>
-          <button id="fit-view" title="Fit tree (F)"><svg><use href="#fit"/></svg>Fit</button>
-        </div>
-        <div id="list" hidden>
-          <table>
-            <thead><tr><th>Item or fluid</th><th>Status</th><th>Ready in CPU</th><th>In machine</th><th>To do</th><th id="machine-heading">Machine</th></tr></thead>
-            <tbody></tbody>
-          </table>
-          <p id="no-results" hidden>No matching entries</p>
-        </div>
-      </div>
-      <aside id="inspector" hidden>
-        <div class="detail-title">
-          <h2 id="selected-name"></h2>
-          <button id="dismiss" title="Close details (Esc)" aria-label="Close details"><svg><use href="#close"/></svg></button>
-        </div>
-        <div id="detail"></div>
-      </aside>
-    </section>
-    <footer id="filters" aria-label="Filter by status" hidden></footer>
+        <aside id="inspector" hidden>
+          <div class="detail-title">
+            <img class="sprite" alt="">
+            <h2 id="selected-name"></h2>
+            <button id="dismiss" title="Close details (Esc)" aria-label="Close details">×</button>
+          </div>
+          <div id="detail"></div>
+        </aside>
+      </section>
+    </div>
+    <footer hidden>
+      <div id="filters" aria-label="Filter by status"></div>
+      <span id="help">Click recipe · Drag · Scroll</span>
+    </footer>
   </main>
-
   <template id="card">
     <button class="node">
       <span class="node-body">
-        <svg><use/></svg>
-        <span><strong></strong><span class="phase"></span></span>
+        <img class="sprite" alt="">
+        <span><strong></strong><span class="counts"></span></span>
       </span>
-      <span class="destination"><svg><use href="#machine"/></svg><span></span><b></b></span>
-      <progress max="1" aria-label="Machine progress" hidden></progress>
+      <span class="destination">
+        <img class="sprite" alt=""><span class="machine-name"></span><span class="machine-state"></span><span class="extra"></span>
+        <progress max="1" aria-label="Machine progress" hidden></progress>
+      </span>
     </button>
   </template>
 </body>

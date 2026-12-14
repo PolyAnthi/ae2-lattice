@@ -120,15 +120,16 @@ connects, which machine is working on it, and what that machine is actually doin
 
 ## Browser monitor
 
-Install Lattice **1.0.12** or later on the **client**. Open a crafting CPU or AE2's Crafting Status
+Install Lattice **1.0.13** on the **client** for the in-game layout. Open a crafting CPU or AE2's Crafting Status
 and click **Web** in Tree or Grid. Your browser opens a private link on the same computer.
 **Ctrl-click Web** to copy the link instead. **Shift-click Web** stops the monitor and invalidates the link.
 
 ![Browser monitor showing an example crafting job](docs/web.png)
 
 **Keep the crafting screen open in Minecraft.** AE2 syncs the selected CPU while that menu is open.
-Switch CPUs in Minecraft. In a terminal, the CPU menu at the top right of the browser shows the
-other CPUs and their progress. Closing the crafting screen clears the browser until you reopen it.
+Switch CPUs in Minecraft. In a terminal, the **Crafting CPUs** panel on the left shows the other
+CPUs and their progress. On a narrow window, click **CPUs** to open the panel.
+Closing the crafting screen clears the browser until you reopen it.
 Leaving the world stops the listener. In singleplayer, keep the game unpaused while switching windows.
 
 - In **Tree** on a Lattice server, the browser receives recipes, machine status, reported progress,
@@ -137,12 +138,17 @@ Leaving the world stops the listener. In singleplayer, keep the game unpaused wh
   The tree and machine details require the data sent by Lattice. A modified AE2 build that changes
   the grid's internal status field may only expose CPU summaries in this mode.
 - Drag to pan, scroll to zoom, and press **F** to fit. Select a card to highlight its inputs and see
-  details. Click the background or press **Esc** to clear the selection. Use **List** for a table,
+  details. Click the background or press **Esc** to clear the selection. Use **Grid** for a table,
   click a status along the bottom to filter, or search by item or machine and press **Enter** to
   step through matches.
+- The browser starts in the client's colour theme. Press **T** in the browser to cycle Classic,
+  Dracula and Nord, or **G** to switch between the tree and table. Browser shortcuts only change
+  the local page.
+- The client sends small previews of loaded item, fluid and machine sprites. Animated textures
+  show a single frame. Custom 3D models can show a flat texture or just their name.
 
-The monitor is read-only and starts on demand. It listens only on `127.0.0.1` and serves all assets
-from the mod JAR. Keep the link private. It can show crafting data, including machine names and
+The monitor is read-only and starts on demand. It listens only on `127.0.0.1` and serves the page
+locally. Keep the link private. It can show crafting data, including machine names and
 locations, for the current session. If port `8765` is busy, set `web.port` to `0` for an automatically
 assigned port in `config/ae2lattice-client.toml`, then restart the client.
 
@@ -177,7 +183,7 @@ Put the JAR in the `mods` folder on each side where you want Lattice. Installati
 - A client with Lattice can join a server without it and use the browser's AE2 item table.
   The tree view needs Lattice on the server to receive data.
 
-Version `1.0.12` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
+Version `1.0.13` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
 share the same base protocol (9). A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -260,7 +266,7 @@ Modrinth token or CurseForge token is needed. The upstream publishing destinatio
    Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
    to make the manual **Run workflow** button available.
 2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
-   `CHANGELOG.md`. Commit and push. This build is `1.0.12`. The next delivered fix should be `1.0.13`.
+   `CHANGELOG.md`. Commit and push. This build is `1.0.13`. The next delivered fix should be `1.0.14`.
 3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
    its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
    Later main pushes with the same version still build/test, then skip publication successfully.
@@ -270,8 +276,8 @@ You can also use **Actions → Release → Run workflow** and select a release b
 commit yourself and push that tag:
 
 ```sh
-git tag -a v1.0.12 -m "Lattice 1.0.12"
-git push origin v1.0.12
+git tag -a v1.0.13 -m "Lattice 1.0.13"
+git push origin v1.0.13
 ```
 
 All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility
@@ -299,3 +305,6 @@ the Release job its declared `contents: write` permission; no additional secret 
 ## License
 
 MIT - see [LICENSE](LICENSE).
+
+The browser uses [Who Ths Font by Artem Repnikov](https://github.com/WhoThsGuy/who-ths-font/releases/tag/v1.11)
+under the [SIL Open Font License 1.1](src/main/resources/ae2lattice-web/OFL.txt).

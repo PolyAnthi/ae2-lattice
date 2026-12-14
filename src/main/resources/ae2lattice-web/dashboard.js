@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 const phases = {
   CRAFTING: 'In machine', QUEUED: 'Queued', SCHEDULED: 'To do',
-  AVAILABLE: 'Ready', STALLED: 'Problem', DONE: 'Done'
+  AVAILABLE: 'Ready in CPU', STALLED: 'Machine problem', DONE: 'Done'
 };
 const machineStates = {
   WORKING: 'Working', WAITING: 'Waiting', IDLE: 'Idle', SUSPENDED: 'Switched off',
@@ -29,12 +29,14 @@ function element(tag, text, className) {
   if (className) el.className = className;
   return el;
 }
-function icon(name) {
-  const svg = document.createElementNS(svgNS, 'svg');
-  const use = document.createElementNS(svgNS, 'use');
-  use.setAttribute('href', '#' + name);
-  svg.append(use);
-  return svg;
+function sprite(data, img = element('img', null, 'sprite')) {
+  img.alt = '';
+  const png = page.sprites?.[data?.icon];
+  if (png) {
+    const src = 'data:image/png;base64,' + png;
+    if (img.getAttribute('src') !== src) img.src = src;
+  } else img.removeAttribute('src');
+  return img;
 }
 function percent(value) {
   return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10 + '%';
@@ -54,58 +56,98 @@ const canvas = $('canvas');
 const cards = new Map(), rows = new Map();
 const table = document.querySelector('tbody');
 
+const themes = ['CLASSIC', 'DRACULA', 'NORD'];
+let theme, gameTheme;
+function setTheme(name) {
+  theme = name;
+  document.documentElement.dataset.theme = name;
+  $('theme').textContent = name[0] + name.slice(1).toLowerCase();
+}
+$('theme').onclick = () => setTheme(themes[(themes.indexOf(theme) + 1) % themes.length]);
+
+function showCpus(open) {
+  $('processors').classList.toggle('open', open);
+  $('toggle-cpus').setAttribute('aria-expanded', open);
+}
+$('toggle-cpus').onclick = () => showCpus(!$('processors').classList.contains('open'));
+document.addEventListener('click', e => {
+  if (!e.target.closest('#processors, #toggle-cpus')) showCpus(false);
+});
 function updateCpus(cpus) {
-  $('processors').hidden = !cpus?.length;
+  $('processors').hidden = $('toggle-cpus').hidden = !cpus?.length;
   if (!cpus?.length) {
-    $('processors').open = false;
+    showCpus(false);
     $('cpu-list').replaceChildren();
-    $('cpu-name').textContent = '';
     return;
   }
-  $('cpu-name').textContent = cpus.find(cpu => cpu.selected)?.name || 'Crafting CPUs';
   $('cpu-list').replaceChildren(...cpus.map(cpu => {
     const row = element('div', null, 'processor' + (cpu.selected ? ' selected' : ''));
-    const title = element('div');
-    const status = cpu.progress == null ? (cpu.output ? 'Active' : 'Idle') : percent(cpu.progress);
-    title.append(element('b', cpu.name), element('span', status));
-    row.append(title);
-    if (cpu.output) row.append(element('small', label(cpu.output)));
+    const info = element('div');
+    row.append(element('strong', cpu.name), info);
+    const storage = (cpu.storage || 'Idle') + (cpu.coProcessors ? ' · ' + cpu.coProcessors + ' co-processors' : '');
+    row.title = cpu.name + '\n' + storage + (cpu.output ? '\n' + label(cpu.output) : '') +
+      '\nSelect a CPU in Minecraft to change the monitored job.';
+    if (cpu.output) {
+      info.append(sprite(cpu.output), cpu.output.amount + '×');
+      if (cpu.progress != null) {
+        info.append(element('b', percent(cpu.progress)));
+        const bar = element('progress');
+        bar.value = cpu.progress;
+        bar.setAttribute('aria-label', cpu.name);
+        row.append(bar);
+      }
+    } else {
+      info.append(element('i'), cpu.storage || 'Idle');
+      if (cpu.coProcessors) info.append(element('b', '+' + cpu.coProcessors));
+    }
     return row;
   }));
 }
-document.addEventListener('click', e => {
-  if (!$('processors').contains(e.target)) $('processors').open = false;
-});
 
 function update(next) {
   const graph = next.state === 'tree';
   const active = graph || next.state === 'grid';
-  const live = active || ['complete', 'cancelled', 'idle', 'blocked', 'unselected'].includes(next.state);
-  $('connection').classList.toggle('live', live);
-  $('connection').textContent = live ? 'Live' : ['expired', 'offline'].includes(next.state) ? 'Offline' : 'Waiting';
-  $('empty').hidden = active;
-  for (const id of ['workspace', 'job', 'filters']) $(id).hidden = !active;
-  updateCpus(next.cpus);
   const key = [next.state, next.cpu, next.job].join('/');
   const changed = jobKey !== key;
   const rebuild = changed || next.structure !== page?.structure ||
     (graph && (next.nodes.length !== items.size || next.nodes.some(n => !items.has(n.id))));
+  if (themes.includes(next.theme) && next.theme !== gameTheme) {
+    gameTheme = next.theme;
+    setTheme(gameTheme);
+  }
+  else if (!theme) setTheme('CLASSIC');
   page = next;
   jobKey = key;
+  updateCpus(next.cpus);
+  $('empty').hidden = active;
+  $('workspace').hidden = document.querySelector('footer').hidden = document.querySelector('.search').hidden = !active;
+  $('source').hidden = next.state !== 'grid';
+  $('machine-heading').hidden = !graph;
   if (changed) {
     selected = detailKey = null;
     $('query').value = filter = '';
     matchIndex = -1;
     $('list').scrollTop = 0;
     view = graph ? 'tree' : 'list';
-    clearViews();
     $('detail').replaceChildren();
     $('selected-name').textContent = '';
-    $('output').textContent = $('output').title = '';
-    $('quantity').textContent = $('steps').textContent = $('elapsed').textContent = '';
+    sprite(null, document.querySelector('#inspector .sprite'));
+  }
+  if (rebuild) {
+    if (selected?.startsWith('i')) selected = null;
+    clearViews();
+    autoFit = true;
   }
   items = new Map((next.nodes || []).map(node => [node.id, node]));
+  $('state').textContent = active ? ' · ' + (next.suspended ? 'suspended ' : 'running ') + duration(next.elapsed) : '';
+  $('output').hidden = !active || (!next.output && next.progress == null);
+  $('output').title = active && next.output ? label(next.output) : '';
+  sprite(active && next.output, $('output').querySelector('img'));
+  $('quantity').textContent = active && next.output ? next.output.amount + '×' : '';
+  $('output-name').textContent = active ? next.output?.name || '' : '';
+  $('percent').textContent = active && next.progress != null ? percent(next.progress) : '';
   if (!active) {
+    for (const id of ['zoom', 'fit-view', 'show-tree', 'show-list']) $(id).hidden = true;
     const finished = next.state === 'complete' || next.state === 'cancelled';
     const [title, hint] = finished
       ? [next.state === 'complete' ? 'Job complete' : 'Job cancelled',
@@ -117,27 +159,7 @@ function update(next) {
     return;
   }
   $('message').textContent = $('hint').textContent = '';
-  $('output').textContent = $('output').title = next.output?.name || 'Crafting status';
-  $('quantity').textContent = next.output ? next.output.amount + ' requested' +
-    (next.remaining != null ? ' · ' + next.remaining + ' remaining' : '') : '';
-  const count = graph ? next.nodes.filter(n => n.inputs).length : next.nodes.length;
-  const unit = graph ? (count === 1 ? 'step' : 'steps') : (count === 1 ? 'entry' : 'entries');
-  $('steps').replaceChildren(icon(graph ? 'recipe' : 'rows'), count + ' ' + unit);
-  $('elapsed').replaceChildren(icon('clock'), duration(next.elapsed));
-  $('paused').hidden = !next.suspended;
-  $('completion').hidden = next.progress == null;
-  if (next.progress != null) {
-    $('percent').textContent = percent(next.progress);
-    $('completion').querySelector('progress').value = next.progress;
-  }
-  $('views').hidden = !graph;
-  $('source').hidden = graph;
-  $('machine-heading').hidden = !graph;
   if (!items.has(selected)) selected = null;
-  if (rebuild) {
-    clearViews();
-    autoFit = true;
-  }
   render();
 }
 
@@ -152,8 +174,9 @@ function clearViews() {
 }
 function render() {
   const graph = view === 'tree';
-  $('show-tree').setAttribute('aria-pressed', graph);
-  $('show-list').setAttribute('aria-pressed', !graph);
+  $('show-tree').hidden = graph || page.state !== 'tree';
+  $('show-list').hidden = $('fit-view').hidden = !graph;
+  $('help').textContent = graph ? 'Click recipe · Drag · Scroll' : 'Click an item for details';
   canvas.hidden = $('zoom').hidden = !graph;
   $('list').hidden = graph;
   if (graph) {
@@ -167,88 +190,125 @@ function render() {
   if (graph && autoFit) fit();
 }
 
-const W = 268, H = 96, spacingX = 358, spacingY = 132;
+
+const W = 256, H = 64, extraH = 51, spacingX = 366, spacingY = 120;
 const parents = new Map();
-const x = node => node.x * spacingX;
-const y = node => node.y * spacingY;
+const x = node => Math.round(node.x * spacingX);
+const y = node => Math.round(node.y * spacingY);
+const height = node => H + (node.byproducts?.length || 0) * extraH;
 let bounds, zoom = 1, left = 0, topY = 0, autoFit = true;
 function buildGraph() {
   bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
   const fragment = document.createDocumentFragment();
-  const columns = new Map();
+  const columns = new Map(), exits = new Map();
   for (const node of items.values()) {
     if (!columns.has(node.x)) columns.set(node.x, []);
-    columns.get(node.x).push(y(node));
+    columns.get(node.x).push(node);
     const card = $('card').content.firstElementChild.cloneNode(true);
     card.dataset.id = node.id;
     card.dataset.root = !!node.root;
     card.style.left = x(node) + 'px';
     card.style.top = y(node) + 'px';
-    card.querySelector('use').setAttribute('href', node.inputs ? '#recipe' : '#cube');
-    card.querySelector('strong').textContent = node.name;
-    card.title = node.name;
+    for (let i = 0; i < (node.byproducts?.length || 0); i++) {
+      card.querySelector('.destination').before(card.firstElementChild.cloneNode(true));
+    }
     fragment.append(card);
     cards.set(node.id, card);
     parents.set(node.id, []);
     bounds.left = Math.min(bounds.left, x(node));
     bounds.right = Math.max(bounds.right, x(node) + W);
     bounds.top = Math.min(bounds.top, y(node));
-    bounds.bottom = Math.max(bounds.bottom, y(node) + H);
+    bounds.bottom = Math.max(bounds.bottom, y(node) + height(node) + 28);
   }
   $('cards').append(fragment);
-  for (const edge of page.edges) parents.get(edge.to).push(edge);
+  for (const edge of page.edges) {
+    parents.get(edge.to).push(edge);
+    const port = edge.from + '/' + (edge.row || 0);
+    if (!exits.has(port)) exits.set(port, []);
+    exits.get(port).push(edge);
+  }
   for (const group of parents.values()) group.sort((a, b) => items.get(a.from).y - items.get(b.from).y);
+  for (const group of exits.values()) group.sort((a, b) => items.get(a.to).y - items.get(b.to).y);
   for (const edge of page.edges) {
     const from = items.get(edge.from), to = items.get(edge.to);
-    const siblings = parents.get(edge.to);
-    const x1 = x(from) + W, y1 = y(from) + H / 2;
-    const x2 = x(to), y2 = y(to) + 12 + (H - 24) * (siblings.indexOf(edge) + 1) / (siblings.length + 1);
-    const path = document.createElementNS(svgNS, 'path');
-    const title = document.createElementNS(svgNS, 'title');
-    path.append(title);
+    const row = edge.row || 0;
+    const outputs = exits.get(edge.from + '/' + row), inputs = parents.get(edge.to);
+    const startY = y(from) + (row ? H + (row - 1) * extraH : 0);
+    const y1 = startY + Math.round((row ? extraH : H) * (outputs.indexOf(edge) + 1) / (outputs.length + 1));
+    const y2 = y(to) + Math.round(height(to) * (inputs.indexOf(edge) + 1) / (inputs.length + 1));
+    const x1 = x(from) + W, x2 = x(to);
+    const lane = 16 + (inputs.indexOf(edge) % 7) * 6;
     let d = 'M' + x1 + ' ' + y1;
-    if (from.x === to.x) {
-      // Recycled ingredients can connect two recipes within one column.
-      d += ` C${x1 + 50} ${y1} ${x1 + 50} ${y2} ${x1} ${y2}`;
-    } else {
-      // Cross intervening columns horizontally through the nearest free gap between cards.
-      let px = x1, py = y1;
-      for (let column = from.x + 1; column < to.x; column++) {
-        const cx = column * spacingX;
-        let cy = y1 + (y2 - y1) * (column - from.x) / (to.x - from.x);
-        const obstacle = columns.get(column)?.find(top => cy > top - 12 && cy < top + H + 12);
-        if (obstacle != null) cy = cy < obstacle + H / 2 ? obstacle - 12 : obstacle + H + 12;
-        d += ` C${px + 46} ${py} ${cx - 46} ${cy} ${cx} ${cy} H${cx + W}`;
-        px = cx + W;
-        py = cy;
-      }
-      d += ` C${px + 46} ${py} ${x2 - 46} ${y2} ${x2} ${y2}`;
+    // Route long connections through free rows, keeping the right-angled turns in the gutters.
+    let lineY = y1;
+    for (let column = from.x + 1; column < to.x; column++) {
+      const obstacle = columns.get(column)?.find(n => lineY > y(n) - 10 && lineY < y(n) + height(n) + 38);
+      if (!obstacle) continue;
+      lineY = lineY < y(obstacle) + height(obstacle) / 2 ? y(obstacle) - 10 : y(obstacle) + height(obstacle) + 38;
+      d += ' H' + (column * spacingX - lane) + ' V' + lineY;
     }
+    d += from.x === to.x ? ' H' + (x1 + lane) + ' V' + y2 + ' H' + x1
+      : ' H' + (x2 - lane) + ' V' + y2 + ' H' + x2;
+    const path = document.createElementNS(svgNS, 'path');
+    path.append(document.createElementNS(svgNS, 'title'));
     path.setAttribute('d', d);
-    $('edges').append(path);
+    const caption = document.createElementNS(svgNS, 'text');
+    caption.setAttribute('x', x1 + 6);
+    caption.setAttribute('y', y1 - 5);
+    caption.dataset.room = from.x === to.x || outputs.length > 3 ? 0 : spacingX - W - lane - 9;
+    const group = document.createElementNS(svgNS, 'g');
+    group.append(path, caption);
+    $('edges').append(group);
   }
 }
 
 function machineSummary(node) {
-  const list = node.machines || [];
-  const machine = list.find(m => m.reason) || list.find(m => m.progress != null) || list[0];
-  if (machine) return [machine.name + (list.length > 1 ? ' +' + (list.length - 1) : ''), machine.progress];
-  if (node.missing?.length) return ['Waiting on ' + node.missing.length + (node.missing.length === 1 ? ' ingredient' : ' ingredients')];
-  return [node.inputs ? 'Machine not reported' : ''];
+  const machines = node.machines || [];
+  const machine = machines.find(m => m.reason) || machines.find(m => m.progress != null) || machines[0];
+  if (machine) {
+    const status = machine.progress != null ? percent(machine.progress) :
+      machine.target === 'OTHER' ? (node.active ? 'queued' : 'busy') : machineStates[machine.state].toLowerCase();
+    return {name: machine.name, machine, status, more: machines.length > 1 ? '+' + (machines.length - 1) : ''};
+  }
+  if (!node.inputs || !node.pending || node.active) return {};
+  const n = node.missing?.length;
+  return {name: n ? 'Waiting on ' + n + (n === 1 ? ' ingredient' : ' ingredients') : 'Machine not reported'};
 }
 function updateCard(node) {
   const card = cards.get(node.id);
   card.dataset.status = node.status;
-  const amount = node.status === 'AVAILABLE' ? node.stored : node.active || node.pending;
-  const phase = phases[node.status] + (amount && node.status !== 'STALLED' ? ' · ' + amount : '');
-  card.querySelector('.phase').textContent = phase;
-  const [machine, progress] = machineSummary(node);
-  const bar = card.querySelector('progress');
-  card.querySelector('.destination').hidden = !machine;
-  card.querySelector('.destination span').textContent = machine;
-  card.querySelector('.destination b').textContent = progress == null ? '' : percent(progress);
-  bar.hidden = progress == null;
-  if (progress != null) bar.value = progress;
+  card.title = node.name;
+  const outputs = [node, ...(node.byproducts || [])];
+  card.querySelectorAll('.node-body').forEach((body, i) => {
+    const output = outputs[i];
+    sprite(output, body.querySelector('img'));
+    body.querySelector('strong').textContent = output.name;
+    const counts = [];
+    if (node.root && (node.outputRow || 0) === i && page.completed != null) {
+      counts.push('Done ' + page.completed + '/' + page.output.amount);
+    } else if (i) counts.push(output.amount + ' per craft');
+    else if (node.stored) counts.push(node.stored + ' ready');
+    if (!i) {
+      if (node.status === 'STALLED') counts.push(node.machines.find(m => m.reason)?.reason || 'Machine problem');
+      else if (node.active) counts.push(node.active + (node.status === 'QUEUED' ? ' queued' : ' in machine'));
+      if (node.pending) counts.push(node.pending + ' to do');
+    }
+    body.querySelector('.counts').textContent = counts.join(' · ') ||
+      (node.status === 'DONE' ? (node.inputs ? '✓ Done' : '✓ All used') : 'Waiting for more');
+  });
+  const {name, machine, status, more} = machineSummary(node);
+  const chip = card.querySelector('.destination');
+  chip.hidden = !name;
+  if (!name) return;
+  chip.classList.toggle('waiting', !machine);
+  chip.title = name + (status ? ' · ' + status : '');
+  sprite(machine, chip.querySelector('img'));
+  chip.querySelector('.machine-name').textContent = name;
+  chip.querySelector('.machine-state').textContent = status || '';
+  chip.querySelector('.extra').textContent = more || '';
+  const bar = chip.querySelector('progress');
+  bar.hidden = machine?.progress == null;
+  if (!bar.hidden) bar.value = machine.progress;
 }
 
 function updateRows() {
@@ -265,7 +325,7 @@ function updateRows() {
       row = element('tr');
       row.dataset.id = node.id;
       const button = element('button');
-      button.append(icon(node.inputs ? 'recipe' : 'cube'), element('span', node.name));
+      button.append(sprite(node), element('span', node.name));
       row.insertCell().append(button);
       row.insertCell().append(element('span', null, 'phase'));
       for (let i = 0; i < 3; i++) row.insertCell();
@@ -275,12 +335,13 @@ function updateRows() {
     if (row !== position) table.insertBefore(row, position);
     position = row.nextElementSibling;
     row.dataset.status = node.status;
+    sprite(node, row.querySelector('img'));
     row.querySelector('button span').textContent = node.name;
     row.querySelector('.phase').textContent = phases[node.status];
     row.cells[2].textContent = node.stored || '—';
     row.cells[3].textContent = node.active || '—';
     row.cells[4].textContent = node.pending || '—';
-    if (row.cells[5]) row.cells[5].textContent = machineSummary(node)[0] || '—';
+    if (row.cells[5]) row.cells[5].textContent = machineSummary(node).name || '—';
   }
 }
 
@@ -301,6 +362,7 @@ function updateInspector() {
   if (body.dataset.id !== selected) $('inspector').scrollTop = 0;
   body.dataset.id = selected;
   body.dataset.status = node.status;
+  sprite(node, document.querySelector('#inspector .sprite'));
   $('selected-name').textContent = node.name;
   body.append(element('span', phases[node.status], 'phase'));
   function section(title) {
@@ -309,8 +371,9 @@ function updateInspector() {
     body.append(group);
     return group;
   }
-  function metric(group, name, amount) {
+  function metric(group, name, amount, stack) {
     const row = element('div', null, 'metric');
+    if (stack) row.append(sprite(stack));
     row.append(element('span', name), element('b', amount));
     group.append(row);
   }
@@ -325,7 +388,7 @@ function updateInspector() {
     for (const m of node.machines || []) {
       const box = element('div', null, 'machine');
       const other = m.target === 'OTHER' ? ' · ' + (m.busy || 'Another recipe') : '';
-      box.append(element('b', m.name), element('p', machineStates[m.state] + other +
+      box.append(sprite(m), element('b', m.name), element('p', machineStates[m.state] + other +
         (m.progress == null ? '' : ' · ' + percent(m.progress))));
       if (m.reason) box.append(element('p', m.reason));
       if (m.progress != null) {
@@ -341,7 +404,7 @@ function updateInspector() {
         ['Inputs per craft', node.inputs], ['Outputs per craft', node.outputs]]) {
       if (!stacks?.length) continue;
       const group = section(title);
-      for (const stack of stacks) metric(group, stack.name, stack.amount);
+      for (const stack of stacks) metric(group, stack.name, stack.amount, stack);
     }
   }
 }
@@ -369,6 +432,7 @@ function filterItems() {
   for (const node of items.values()) {
     counts[node.status] = (counts[node.status] || 0) + 1;
     const pass = (!filter || node.status === filter) && (!query || node.name.toLowerCase().includes(query)
+      || node.byproducts?.some(o => o.name.toLowerCase().includes(query))
       || node.machines?.some(m => m.name.toLowerCase().includes(query)));
     if (pass) matches.push(node.id);
     if (view === 'tree') {
@@ -384,10 +448,15 @@ function filterItems() {
   if (view === 'tree') {
     const paths = $('edges').children;
     page.edges.forEach((edge, i) => {
-      const path = paths[i];
-      path.classList.toggle('highlight', branch.has(edge.to));
-      path.classList.toggle('dim', branch.size > 0 && !branch.has(edge.to));
-      path.firstChild.textContent = edge.name + ' · ' + edge.amount + ' per craft · ' + edge.needed + ' still needed';
+      const group = paths[i];
+      group.classList.toggle('highlight', branch.has(edge.to));
+      group.classList.toggle('dim', branch.size > 0 && !branch.has(edge.to));
+      group.firstChild.firstChild.textContent = edge.name + ' · ' + edge.amount + ' per craft · ' + edge.needed + ' still needed';
+      const caption = group.lastChild;
+      const room = Number(caption.dataset.room);
+      const short = edge.label ? edge.label + '×' : '';
+      const full = edge.label + ' needed';
+      caption.textContent = !short || short.length * 8 > room ? '' : full.length * 8 <= room ? full : short;
     });
   }
   for (const button of $('filters').children) {
@@ -434,6 +503,7 @@ $('dismiss').onclick = () => select(null);
 
 function transform() {
   $('world').style.transform = 'translate(' + left + 'px,' + topY + 'px) scale(' + zoom + ')';
+  canvas.classList.toggle('far', zoom < .68);
   $('scale').textContent = Math.round(zoom * 100) + '%';
   canvas.style.backgroundPosition = left + 'px ' + topY + 'px';
 }
@@ -441,8 +511,8 @@ function fit() {
   if (!canvas.clientWidth || !cards.size) return;
   autoFit = true;
   const width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-  zoom = Math.min(1.15, Math.max(20, canvas.clientWidth - 60) / width,
-      Math.max(20, canvas.clientHeight - 155) / height);
+  zoom = Math.min(1, Math.max(20, canvas.clientWidth - 52) / width,
+      Math.max(20, canvas.clientHeight - 42) / height);
   left = (canvas.clientWidth - width * zoom) / 2 - bounds.left * zoom;
   topY = (canvas.clientHeight - height * zoom) / 2 - bounds.top * zoom;
   transform();
@@ -494,11 +564,16 @@ canvas.onclick = e => {
 };
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if ($('processors').open) $('processors').open = false;
+    if ($('processors').classList.contains('open')) showCpus(false);
     else if (!$('inspector').hidden) select(null);
   }
   if ($('workspace').hidden || e.target === $('query') || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'f' || e.key === 'F') fit();
+  if (e.key === 't' || e.key === 'T') $('theme').click();
+  if ((e.key === 'g' || e.key === 'G') && page.state === 'tree') {
+    view = view === 'tree' ? 'list' : 'tree';
+    render();
+  }
   if (e.key === '/') {
     e.preventDefault();
     $('query').focus();
