@@ -61,7 +61,9 @@ public class WebSnapshotTest {
         assertEquals("8", step.get("active").getAsString());
         assertEquals("QUEUED", step.get("status").getAsString());
         assertEquals("5", step.getAsJsonArray("missing").get(0).getAsJsonObject().get("amount").getAsString());
-        assertFalse(step.getAsJsonArray("machines").get(0).getAsJsonObject().has("progress"));
+        var queued = step.getAsJsonArray("machines").get(0).getAsJsonObject();
+        assertEquals("queued", queued.get("chipStatus").getAsString());
+        assertFalse(queued.has("progress"));
         assertEquals(1, first.getAsJsonArray("edges").size());
         var edge = first.getAsJsonArray("edges").get(0).getAsJsonObject();
         assertEquals("7", edge.get("amount").getAsString());
@@ -85,6 +87,71 @@ public class WebSnapshotTest {
         return new SnapshotData.MachineInfo(BlockPos.ZERO, new ResourceLocation("minecraft:overworld"),
                 null, Component.literal("Inscriber"), SnapshotData.MachineState.WORKING, 25, 100,
                 null, target, null, List.of(), List.of(), null);
+    }
+
+    @Test
+    public void browserFollowsThePrimaryAcrossHandoffsAndKeepsSecondaryFaultsInTheInspector() {
+        var job = new SnapshotData();
+        job.hasJob = true;
+        job.jobUid = 10;
+        job.finalOutput = new GenericStack(named("Ingot"), 4);
+        job.structure = List.of(new SnapshotData.PatternInfo(1, List.of(job.finalOutput), List.of()));
+        var waiting = new SnapshotData.MachineInfo(new BlockPos(1, 0, 0), new ResourceLocation("minecraft:overworld"),
+                null, Component.literal("EBF 1"), SnapshotData.MachineState.WAITING, 0, 0,
+                Component.literal("Low power"), SnapshotData.Target.OTHER, null, List.of(), List.of(), null);
+        var running = new SnapshotData.MachineInfo(new BlockPos(2, 0, 0), waiting.dimension(),
+                null, Component.literal("EBF 2"), SnapshotData.MachineState.WORKING, 45, 100,
+                null, SnapshotData.Target.THIS_STEP, null, List.of(), List.of(), null);
+        var model = new TreeModel();
+        job.states.add(new SnapshotData.PatternState(1, 0, 4, 0, List.of(waiting, running), null));
+        model.apply(job, 0);
+        var node = snapshot.tree(model, false).getAsJsonArray("nodes").get(0).getAsJsonObject();
+        assertEquals("CRAFTING", node.get("status").getAsString());
+        var machines = node.getAsJsonArray("machines");
+        var primary = machines.get(0).getAsJsonObject();
+        assertEquals("EBF 2", primary.get("name").getAsString());
+        assertEquals(.45, primary.get("progress").getAsDouble(), 1e-6);
+        assertEquals("Low power", machines.get(1).getAsJsonObject().get("reason").getAsString());
+        assertFalse(machines.get(1).getAsJsonObject().has("busy"));
+
+        var untimed = new SnapshotData.MachineInfo(waiting.pos(), waiting.dimension(),
+                null, waiting.name(), SnapshotData.MachineState.WORKING, 0, 0,
+                null, SnapshotData.Target.THIS_STEP, null, List.of(), List.of(), null);
+        job.structure = null;
+        job.states.set(0, new SnapshotData.PatternState(1, 0, 4, 0,
+                List.of(machine(SnapshotData.Target.UNKNOWN), untimed), null));
+        model.apply(job, 1);
+        var next = snapshot.tree(model, false).getAsJsonArray("nodes").get(0).getAsJsonObject();
+        var first = next.getAsJsonArray("machines").get(0).getAsJsonObject();
+        assertEquals("EBF 1", first.get("name").getAsString());
+        assertFalse(first.has("progress"));
+        assertFalse(first.has("chipStatus"));
+    }
+
+    @Test
+    public void previewsOnlyReportOtherWorkWhileTheMachineIsRunning() {
+        var job = new SnapshotData();
+        job.hasJob = true;
+        job.jobUid = 11;
+        job.finalOutput = new GenericStack(named("Hull"), 1);
+        job.structure = List.of(new SnapshotData.PatternInfo(1, List.of(job.finalOutput), List.of()));
+        var busy = machine(SnapshotData.Target.OTHER);
+        var idle = new SnapshotData.MachineInfo(new BlockPos(1, 0, 0), busy.dimension(),
+                null, Component.literal("Assembler"), SnapshotData.MachineState.IDLE, 0, 0,
+                null, SnapshotData.Target.OTHER, null, List.of(), List.of(), null);
+        var model = new TreeModel();
+        job.states.add(new SnapshotData.PatternState(1, 1, 0, 0, List.of(idle, busy), null));
+        model.apply(job, 0);
+        var machines = snapshot.tree(model, false).getAsJsonArray("nodes").get(0).getAsJsonObject()
+                .getAsJsonArray("machines");
+        var preview = machines.get(0).getAsJsonObject();
+        assertEquals("IDLE", preview.get("state").getAsString());
+        assertFalse(preview.has("chipStatus"));
+        assertFalse(preview.has("busy"));
+        var other = machines.get(1).getAsJsonObject();
+        assertEquals("busy", other.get("chipStatus").getAsString());
+        assertEquals("Another recipe", other.get("busy").getAsString());
+        assertFalse(other.has("progress"));
     }
 
     @Test

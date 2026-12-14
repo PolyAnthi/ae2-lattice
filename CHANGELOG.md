@@ -1,3 +1,12 @@
+## 1.0.14
+
+- Open **Web** from Crafting Status to follow the same primary machine in the browser and in game.
+  The tree, list and machine details follow the running recipe as it moves between controllers,
+  even when the active machine has no progress timer.
+- Keep faults on other machines in the details panel. Idle, unloaded and switched-off machines
+  show their actual state. Only a machine running other work can show as busy or queued.
+- Install this update on the client. Existing protocol 9 servers work without an update.
+
 ## 1.0.13
 
 - Match the browser monitor to the in-game crafting screen. Show the CPU list beside the tree,

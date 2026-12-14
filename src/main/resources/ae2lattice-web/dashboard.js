@@ -264,10 +264,11 @@ function buildGraph() {
 
 function machineSummary(node) {
   const machines = node.machines || [];
-  const machine = machines.find(m => m.reason) || machines.find(m => m.progress != null) || machines[0];
+  // TreeModel puts the primary first, even when it has no timer or a secondary has a fault.
+  const machine = machines[0];
   if (machine) {
     const status = machine.progress != null ? percent(machine.progress) :
-      machine.target === 'OTHER' ? (node.active ? 'queued' : 'busy') : machineStates[machine.state].toLowerCase();
+      machine.chipStatus ?? machineStates[machine.state].toLowerCase();
     return {name: machine.name, machine, status, more: machines.length > 1 ? '+' + (machines.length - 1) : ''};
   }
   if (!node.inputs || !node.pending || node.active) return {};
@@ -289,7 +290,10 @@ function updateCard(node) {
     } else if (i) counts.push(output.amount + ' per craft');
     else if (node.stored) counts.push(node.stored + ' ready');
     if (!i) {
-      if (node.status === 'STALLED') counts.push(node.machines.find(m => m.reason)?.reason || 'Machine problem');
+      if (node.status === 'STALLED') {
+        const primary = node.machines[0];
+        counts.push(primary.reason || machineStates[primary.state]);
+      }
       else if (node.active) counts.push(node.active + (node.status === 'QUEUED' ? ' queued' : ' in machine'));
       if (node.pending) counts.push(node.pending + ' to do');
     }
@@ -387,7 +391,7 @@ function updateInspector() {
     if (!node.machines?.length) machines.append(element('p', 'No machine reported for this step.'));
     for (const m of node.machines || []) {
       const box = element('div', null, 'machine');
-      const other = m.target === 'OTHER' ? ' · ' + (m.busy || 'Another recipe') : '';
+      const other = m.busy ? ' · ' + m.busy : '';
       box.append(sprite(m), element('b', m.name), element('p', machineStates[m.state] + other +
         (m.progress == null ? '' : ' · ' + percent(m.progress))));
       if (m.reason) box.append(element('p', m.reason));

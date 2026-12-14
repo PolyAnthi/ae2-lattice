@@ -174,11 +174,14 @@ final class WebSnapshot {
         result.addProperty("target", machine.target().name());
         if (machine.reason() != null) result.addProperty("reason", text(machine.reason()));
         result.addProperty("location", machine.pos().toShortString() + " · " + machine.dimension());
-        if (machine.target() == SnapshotData.Target.OTHER && machine.busyWith() != null && !machine.busyWith().isEmpty()) {
-            result.addProperty("busy", text(machine.busyWith().getHoverName()));
-        }
-        if (machine.state() == SnapshotData.MachineState.WORKING && machine.hasProgress()
-                && machine.workingOnThisStep(active)) {
+        String otherWork = TreeActions.otherWorkStatus(machine, active);
+        if (otherWork != null) {
+            result.addProperty("chipStatus", otherWork);
+            if (machine.target() == SnapshotData.Target.OTHER) {
+                result.addProperty("busy", machine.busyWith() == null || machine.busyWith().isEmpty()
+                        ? "Another recipe" : text(machine.busyWith().getHoverName()));
+            }
+        } else if (machine.state() == SnapshotData.MachineState.WORKING && machine.hasProgress()) {
             result.addProperty("progress", Math.max(0, machine.fraction()));
         }
         return result;

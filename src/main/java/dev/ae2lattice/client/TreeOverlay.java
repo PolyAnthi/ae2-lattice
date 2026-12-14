@@ -846,13 +846,10 @@ public final class TreeOverlay {
                     gx0 + (cx1 - camera.x) * camera.zoom, gy0 + (cy1 - camera.y) * camera.zoom,
                     moreWidth == 0 ? Double.POSITIVE_INFINITY : gx0 + (moreX - camera.x) * camera.zoom));
             if (view.readable(0.6f)) {
-                String status = chipStatus(m);
+                String status = TreeActions.otherWorkStatus(m, s.inMachines());
                 Role statusRole = machineRole(m);
-                if (!forThisStep && m.state() == MachineState.WORKING) {
-                    // our items may be sitting in it, but it's processing something else right now
-                    status = s.inMachines() > 0 ? "queued" : "busy";
-                    statusRole = s.inMachines() > 0 ? WARNING : MUTED;
-                }
+                if (status == null) status = chipStatus(m);
+                else statusRole = s.inMachines() > 0 ? WARNING : MUTED;
                 pose.pushPose();
                 pose.translate(cx0 + 13, cy0 + 3, 0);
                 pose.scale(0.6f, 0.6f, 1);
