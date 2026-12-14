@@ -7,8 +7,11 @@ import appeng.api.stacks.GenericStack;
 import dev.ae2lattice.TestKey;
 import dev.ae2lattice.net.SnapshotData;
 import dev.ae2lattice.net.SnapshotData.KeyState;
+import dev.ae2lattice.net.SnapshotData.MachineInfo;
+import dev.ae2lattice.net.SnapshotData.MachineState;
 import dev.ae2lattice.net.SnapshotData.PatternInfo;
 import dev.ae2lattice.net.SnapshotData.PatternState;
+import dev.ae2lattice.net.SnapshotData.Target;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -18,8 +21,86 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 public class TreeModelCountsTest {
+    @Test
+    public void primaryFollowsTheRunningRecipeAcrossSnapshotsWithoutChangingTheReceivedOrder() {
+        var model = new TreeModel();
+        var key = new TestKey();
+        var data = snapshot(key, 5, 0, 4, 0);
+        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 1)), List.of()));
+        var idle = machine(1, MachineState.IDLE, Target.UNKNOWN, 0);
+        var busy = machine(2, MachineState.WORKING, Target.OTHER, 100);
+        var active = machine(3, MachineState.WORKING, Target.THIS_STEP, 200);
+        var received = List.of(idle, busy, active);
+        data.states.set(0, new PatternState(1, 5, 4, 10, received, null));
+        model.apply(data, 0);
+        var node = model.byPattern.get(1);
+        var shown = model.state(node);
+        assertEquals(List.of(active, idle, busy), shown.machines());
+        assertSame(active, shown.progressing());
+        assertSame(received, model.last.states.get(0).machines());
+        assertEquals(4, model.inMachines(node));
+        assertEquals(5, model.pendingOutput(node));
+
+        var next = snapshot(key, 4, 0, 4, 0);
+        var switched = machine(2, MachineState.WORKING, Target.THIS_STEP, 80);
+        next.states.set(0, new PatternState(1, 4, 4, 0,
+                List.of(idle, switched, machine(3, MachineState.WORKING, Target.OTHER, 200)), null));
+        model.apply(next, 1);
+        assertSame(switched, model.state(node).machines().get(0));
+        assertSame(switched, model.state(node).progressing());
+    }
+
+    @Test
+    public void confirmedMachineWithoutATimerWinsOverUncertainProgressAndSecondaryFaults() {
+        var model = new TreeModel();
+        var key = new TestKey();
+        var data = snapshot(key, 0, 0, 1, 0);
+        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 1)), List.of()));
+        var unknown = machine(1, MachineState.WORKING, Target.UNKNOWN, 100);
+        var stopped = machine(2, MachineState.SUSPENDED, Target.OTHER, 0);
+        var active = machine(3, MachineState.WORKING, Target.THIS_STEP, 0);
+        data.states.set(0, new PatternState(1, 0, 1, 0, List.of(unknown, stopped, active), null));
+        model.apply(data, 0);
+        var node = model.byPattern.get(1);
+        assertSame(active, model.state(node).machines().get(0));
+        assertEquals(TreeModel.Status.CRAFTING, model.status(node));
+        assertTrue(model.anyProblem());
+        assertSame(stopped, model.state(node).problem());
+
+        data.states.set(0, new PatternState(1, 0, 1, 0, List.of(unknown, stopped), null));
+        model.apply(data, 1);
+        assertSame(stopped, model.state(node).machines().get(0));
+        assertEquals(TreeModel.Status.STALLED, model.status(node));
+    }
+
+    @Test
+    public void primaryRespectsDispatchAndCpuOwnershipAndKeepsTheFirstOfTwoMatches() {
+        var model = new TreeModel();
+        var data = snapshot(new TestKey(), 1, 0, 0, 0);
+        var idle = machine(1, MachineState.IDLE, Target.UNKNOWN, 0);
+        var first = machine(2, MachineState.WORKING, Target.THIS_STEP, 100);
+        var second = machine(3, MachineState.WORKING, Target.THIS_STEP, 200);
+        var machines = List.of(idle, first, second);
+        data.states.set(0, new PatternState(1, 1, 0, 0, machines, null));
+        model.apply(data, 0);
+        assertSame(idle, model.states.get(1).machines().get(0));
+        data.states.set(0, new PatternState(1, 1, 2, 0, machines, Component.literal("CPU 2")));
+        model.apply(data, 1);
+        assertSame(idle, model.states.get(1).machines().get(0));
+        data.states.set(0, new PatternState(1, 1, -1, 0, machines, null));
+        model.apply(data, 2);
+        assertEquals(List.of(first, idle, second), model.states.get(1).machines());
+    }
+
+    private static MachineInfo machine(int x, MachineState state, Target target, int duration) {
+        return new MachineInfo(new BlockPos(x, 64, 0), ResourceLocation.fromNamespaceAndPath("minecraft", "overworld"),
+                null, Component.literal("Machine " + x), state, duration / 2, duration, null,
+                target, null, List.of(), List.of(), null);
+    }
+
     @Test
     public void toDoCardRetainsBusyMachineAndItsActualRecipeWithoutClaimingItsProgress() {
         var key = new TestKey();

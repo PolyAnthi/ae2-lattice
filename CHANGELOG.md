@@ -1,3 +1,11 @@
+## 1.0.12
+
+- Show the machine running the recipe first on the crafting tree and in the machine chooser.
+  The progress bar, hover and click-to-highlight follow it when work moves to another machine.
+- Keep secondary machine faults visible in the tooltip and chooser without marking a running
+  recipe as stalled. If no machine is confirmed working on the recipe, faults still take priority.
+- Client-only fix. Existing protocol 9 servers can supply the machine data without an update.
+
 ## 1.0.11
 
 - Find GregTech ME Stocking Input Buses and Hatches on an interface subnet, including a second

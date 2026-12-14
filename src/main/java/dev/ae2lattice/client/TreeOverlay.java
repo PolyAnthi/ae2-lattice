@@ -719,7 +719,7 @@ public final class TreeOverlay {
         }
 
         long inMachines = model.inMachines(n);
-        var problem = model.hasProblem(s) ? s.problem() : null;
+        var problem = st == Status.STALLED && s != null ? s.problem() : null;
         if (view.readable(0.62f)) {
             List<Component> lines = new ArrayList<>(3);
             if (n == model.root && model.last != null && model.last.finalOutput != null
@@ -794,8 +794,7 @@ public final class TreeOverlay {
 
         // machine chip
         if (s != null && !s.machines().isEmpty()) {
-            // show the machine with a problem first, otherwise the first one
-            var m = problem != null ? problem : s.machines().get(0);
+            var m = s.machines().get(0);
             int cx0 = x + 6, cy0 = y + H + 1, cx1 = x + W - 6, cy1 = cy0 + TreeModel.CHIP_H;
             boolean jam = problem != null;
             boolean hoverChip = mouseInGraph && wmx >= cx0 && wmx < cx1 && wmy >= cy0 && wmy < cy1;

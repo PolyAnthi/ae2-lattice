@@ -45,6 +45,9 @@ connects, which machine is working on it, and what that machine is actually doin
   Dragging still pans; **Fit** (`F`) frames the visible branch. Focus stays selected during live updates
   and resets when you switch jobs/CPUs. This only needs a client update.
 - **Machine chips**: the real machine for each step (with its icon and anvil name), and its real status:
+  - The machine running the recipe appears first in the chooser and on the card. The hover and
+    click-to-highlight follow it when work switches machines. Faults on other machines remain visible
+    in the recipe tooltip and chooser. This only needs a client update.
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
   - Shared multiblock hatches/buses: inspect every attached controller, including block-shared EBFs.
     Each controller's active recipe determines its association; sharing a hatch does not duplicate the
