@@ -12,6 +12,10 @@
   search the live tree, inspect machine progress and missing ingredients, or switch to a list.
 - View AE2's synced item counts and terminal CPU summaries even on servers without Lattice.
   Detailed recipes and machines use the existing Tree view. Keep the crafting screen open for updates.
+- Show the machine running the recipe first on the crafting tree and in the machine chooser.
+  The progress bar, hover and click-to-highlight follow it when work moves to another machine.
+- Keep secondary machine faults visible in the tooltip and chooser without marking a running
+  recipe as stalled. If no machine is confirmed working on the recipe, faults still take priority.
 - The listener starts only on request, binds to 127.0.0.1 and stops on logout or Shift-click.
   No server update is needed. Protocol 9 and optional installation on either side are unchanged.
 
