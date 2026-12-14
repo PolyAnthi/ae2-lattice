@@ -62,6 +62,26 @@ public class LocalWebServerTest {
     }
 
     @Test
+    public void cpuSelectionRequiresThePrivateLinkAndOnlyQueuesTheMostRecentClick() throws Exception {
+        try (var server = new LocalWebServer(0)) {
+            var link = server.link();
+            var token = link.getFragment();
+            var path = "/api/cpu/17/2";
+            assertEquals(405, request(link, path, "GET", token, null).statusCode());
+            assertEquals(403, request(link, path, "POST", null, null).statusCode());
+            assertEquals(403, request(link, path, "POST", "wrong", null).statusCode());
+            assertEquals(403, request(link, path, "POST", token, "https://example.org").statusCode());
+            assertEquals(400, request(link, "/api/cpu/17/9999999999", "POST", token, null).statusCode());
+            assertEquals(405, request(link, "/api/cpu/17/-1", "POST", token, null).statusCode());
+            assertNull(server.takeSelection());
+            assertEquals(202, request(link, path, "POST", token, "http://" + link.getAuthority()).statusCode());
+            assertEquals(202, request(link, "/api/cpu/17/3", "POST", token, null).statusCode());
+            assertEquals(new LocalWebServer.Selection(17, 3), server.takeSelection());
+            assertNull(server.takeSelection());
+        }
+    }
+
+    @Test
     public void rejectsAnUnrelatedHostEvenWithTheCorrectToken() throws Exception {
         try (var server = new LocalWebServer(0); var socket = new Socket()) {
             var link = server.link();

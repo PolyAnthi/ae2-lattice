@@ -1478,18 +1478,20 @@ public final class TreeOverlay {
             }
 
             int serial = cpu.serial();
-            hits.add(new Hit(x, y, x + 67, y + 22, () -> {
-                if (serial == sm.getSelectedCpuSerial()) return; // already showing this CPU
-                popup = Popup.NONE;
-                ClientFeatures.reset();
-                sm.selectCpu(serial);
-                ClientState.MODEL.clear();
-                ClientState.resubscribe();
-                needFit = true;
-                flyers.clear();
-            }, null, cpuTooltipRich(cpu, name)));
+            hits.add(new Hit(x, y, x + 67, y + 22, () -> selectCpu(sm, serial), null, cpuTooltipRich(cpu, name)));
             y += 22 + 1;
         }
+    }
+
+    static void selectCpu(CraftingStatusMenu menu, int serial) {
+        if (serial == menu.getSelectedCpuSerial()) return;
+        popup = Popup.NONE;
+        ClientFeatures.reset();
+        menu.selectCpu(serial);
+        ClientState.MODEL.clear();
+        ClientState.resubscribe();
+        needFit = true;
+        flyers.clear();
     }
 
     private static boolean overCpuList(double mx, double my) {

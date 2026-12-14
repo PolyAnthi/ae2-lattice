@@ -130,6 +130,7 @@ final class WebSnapshot {
         for (var cpu : cpus) {
             var row = new JsonObject();
             String name = cpu.name() == null ? "CPU #" + cpu.serial() : text(cpu.name());
+            row.addProperty("serial", cpu.serial());
             row.addProperty("name", name);
             row.addProperty("selected", cpu.serial() == selected);
             row.addProperty("storage", TreeActions.formatStorage(cpu.storage()));

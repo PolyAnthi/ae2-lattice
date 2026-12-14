@@ -66,9 +66,12 @@ p { margin: 0 }
 ::-webkit-scrollbar-track { background: var(--slot) }
 ::-webkit-scrollbar-thumb { background: var(--button); border: 2px solid; border-color: var(--bevel) var(--border) var(--border) var(--bevel) }
 .processor {
-  height: 52px; padding: 3px 5px; position: relative; display: flex; flex-direction: column;
+  width: 100%; text-align: left; height: 52px; padding: 3px 5px; position: relative; display: flex; flex-direction: column;
   gap: 1px; cursor: help; font-size: 14px;
 }
+button.processor { cursor: pointer; outline-offset: -2px }
+.processor[aria-busy="true"] { outline: 2px dashed var(--accent); cursor: progress }
+#cpu-help { margin-top: 8px; font-size: 13px; color: var(--muted) }
 .processor:hover { background: var(--hover) }
 .processor.selected { --light: var(--accent); background: var(--selected) }
 .processor > div { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; height: 21px }

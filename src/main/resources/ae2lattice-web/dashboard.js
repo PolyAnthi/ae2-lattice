@@ -14,8 +14,8 @@ const machineStates = {
 const messages = {
   closed: ['Open Crafting Status', 'Open an AE2 crafting CPU or the Crafting Status screen in Minecraft. Keep it open to see live updates here.'],
   waiting: ['Waiting for crafting data', 'Keep Crafting Status open and Minecraft running. Check that the game is unpaused.'],
-  idle: ['CPU idle', 'This crafting CPU has no active job. Select a busy CPU in Minecraft to follow its progress.'],
-  unselected: ['No CPU selected', 'Select a crafting CPU in Minecraft to start monitoring it.'],
+  idle: ['CPU idle', 'This crafting CPU has no active job.'],
+  unselected: ['No CPU selected', 'Select a crafting CPU to start monitoring it.'],
   blocked: ['Can’t store contents', 'ME storage cannot accept the remaining items or fluids. Open Grid in Minecraft to check storage capacity and filters.'],
   unsupported: ['Item counts unavailable', 'This AE2 build does not expose its grid. Try Tree in Minecraft if the server has Lattice.'],
   error: ['Couldn’t read crafting data', 'Reopen Crafting Status in Minecraft. Check the client log if this continues.'],
@@ -73,20 +73,59 @@ $('toggle-cpus').onclick = () => showCpus(!$('processors').classList.contains('o
 document.addEventListener('click', e => {
   if (!e.target.closest('#processors, #toggle-cpus')) showCpus(false);
 });
+let switching;
+async function selectCpu(serial) {
+  if (!page.session || (serial === page.cpu && !switching)) return;
+  const request = {session: page.session, serial, until: Date.now() + 8000};
+  switching = request;
+  updateCpus(page.cpus);
+  showCpus(false);
+  try {
+    const response = await fetch('/api/cpu/' + request.session + '/' + serial, {
+      method: 'POST', headers: {Authorization: 'Bearer ' + token}, redirect: 'error',
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw new Error();
+  } catch {
+    if (switching === request) request.until = 0;
+  }
+}
 function updateCpus(cpus) {
   $('processors').hidden = $('toggle-cpus').hidden = !cpus?.length;
+  const list = $('cpu-list');
+  if (switching && (switching.session !== page.session || switching.serial === page.cpu)) switching = null;
   if (!cpus?.length) {
     showCpus(false);
-    $('cpu-list').replaceChildren();
+    list.replaceChildren();
     return;
   }
-  $('cpu-list').replaceChildren(...cpus.map(cpu => {
-    const row = element('div', null, 'processor' + (cpu.selected ? ' selected' : ''));
+  const selectable = !!page.session;
+  const hint = page.mirror ? 'Switches CPU in Minecraft too. Keep Crafting Status open.' :
+    selectable ? 'Select a CPU to monitor it here.' : 'Select a CPU in Minecraft. Keep Crafting Status open.';
+  $('cpu-help').textContent = !switching ? (selectable && !page.mirror && cpus.length === 1 ? 'Background monitoring on' : hint)
+    : Date.now() < switching.until ? 'Switching CPU…' : 'Could not switch CPU. Try again.';
+  // Keep the same buttons between polls so refreshes preserve keyboard focus and clicks.
+  cpus.forEach((cpu, index) => {
+    const tag = selectable ? 'button' : 'div';
+    let row = list.children[index];
+    if (!row || row.localName !== tag || row.dataset.serial !== String(cpu.serial)) {
+      const replacement = element(tag, null, 'processor');
+      replacement.dataset.serial = cpu.serial;
+      if (selectable) replacement.onclick = () => selectCpu(cpu.serial);
+      if (row) row.replaceWith(replacement);
+      else list.append(replacement);
+      row = replacement;
+    }
+    row.classList.toggle('selected', cpu.selected);
+    if (selectable) {
+      row.setAttribute('aria-pressed', cpu.selected);
+      row.setAttribute('aria-busy', switching?.serial === cpu.serial && Date.now() < switching.until);
+    }
     const info = element('div');
-    row.append(element('strong', cpu.name), info);
+    row.replaceChildren(element('strong', cpu.name), info);
     const storage = (cpu.storage || 'Idle') + (cpu.coProcessors ? ' · ' + cpu.coProcessors + ' co-processors' : '');
     row.title = cpu.name + '\n' + storage + (cpu.output ? '\n' + label(cpu.output) : '') +
-      '\nSelect a CPU in Minecraft to change the monitored job.';
+      '\n' + hint;
     if (cpu.output) {
       info.append(sprite(cpu.output), cpu.output.amount + '×');
       if (cpu.progress != null) {
@@ -100,14 +139,14 @@ function updateCpus(cpus) {
       info.append(element('i'), cpu.storage || 'Idle');
       if (cpu.coProcessors) info.append(element('b', '+' + cpu.coProcessors));
     }
-    return row;
-  }));
+  });
+  while (list.children.length > cpus.length) list.lastElementChild.remove();
 }
 
 function update(next) {
   const graph = next.state === 'tree';
   const active = graph || next.state === 'grid';
-  const key = [next.state, next.cpu, next.job].join('/');
+  const key = [next.session, next.state, next.cpu, next.job].join('/');
   const changed = jobKey !== key;
   const rebuild = changed || next.structure !== page?.structure ||
     (graph && (next.nodes.length !== items.size || next.nodes.some(n => !items.has(n.id))));
@@ -156,6 +195,10 @@ function update(next) {
       : messages[next.state];
     $('message').textContent = title;
     $('hint').textContent = hint;
+    if (next.state === 'idle' || next.state === 'unselected') {
+      if (!next.session) $('hint').textContent += ' Choose a CPU in Minecraft.';
+      else if (next.cpus.length > 1) $('hint').textContent += ' Choose another CPU in the CPU panel.';
+    }
     return;
   }
   $('message').textContent = $('hint').textContent = '';

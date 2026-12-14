@@ -16,15 +16,21 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.event.TickEvent;
 
-/** Client-thread lifecycle. Opening a browser never changes a menu, subscription or craft. */
+/** Client-thread lifecycle. Older servers can only mirror a currently open AE2 menu. */
 final class WebDashboard {
     private static final WebSnapshot DATA = new WebSnapshot();
     private static LocalWebServer server;
+    private static int nextSession, mirrorSession;
     private static long nextUpdate;
     private static boolean reportedError;
 
     static boolean running() {
         return server != null;
+    }
+
+    private static int newSession() {
+        if (++nextSession <= 0) nextSession = 1;
+        return nextSession;
     }
 
     static String click() {
@@ -53,6 +59,7 @@ final class WebDashboard {
     }
 
     static void stop() {
+        mirrorSession = 0;
         if (server != null) {
             server.close();
             server = null;
@@ -62,6 +69,7 @@ final class WebDashboard {
     }
 
     static void clear() {
+        mirrorSession = 0;
         if (server != null) {
             DATA.icons.clear();
             server.publish(WebSnapshot.state("closed").toString());
@@ -71,6 +79,17 @@ final class WebDashboard {
     static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || server == null || !server.hasViewer()) return;
         long now = Util.getMillis();
+        var selection = server.takeSelection();
+        if (selection != null && selection.session() == mirrorSession) {
+            // A late click must never select a CPU in a different menu, even if serials repeat.
+            var client = Minecraft.getInstance();
+            if (client.screen instanceof CraftingCPUScreen<?> screen && client.player != null
+                    && client.player.containerMenu == screen.getMenu() && screen.getMenu() instanceof CraftingStatusMenu menu
+                    && menu.cpuList.cpus().stream().anyMatch(cpu -> cpu.serial() == selection.serial())) {
+                TreeOverlay.selectCpu(menu, selection.serial());
+                nextUpdate = now + 250;
+            }
+        }
         if (now < nextUpdate) return;
         nextUpdate = now + 500;
         var mc = Minecraft.getInstance();
@@ -83,6 +102,9 @@ final class WebDashboard {
             DATA.icons.begin();
             var page = capture(screen, now);
             if (screen.getMenu() instanceof CraftingStatusMenu menu) {
+                if (mirrorSession == 0) mirrorSession = newSession();
+                page.addProperty("session", mirrorSession);
+                page.addProperty("mirror", true);
                 DATA.addCpus(page, menu.cpuList.cpus(), menu.getSelectedCpuSerial());
             }
             DATA.icons.finish(page);

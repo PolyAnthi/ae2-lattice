@@ -7,12 +7,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-/** One opt-in browser session. The HTTP thread only ever sees immutable bytes. */
+/** No game objects on the HTTP thread. A click can only request a different monitored CPU. */
 final class LocalWebServer implements AutoCloseable {
+    record Selection(int session, int serial) {}
+    private static final Pattern SELECT = Pattern.compile("/api/cpu/([1-9][0-9]{0,9})/([1-9][0-9]{0,9})");
+    private final AtomicReference<Selection> selection = new AtomicReference<>();
     private record Asset(String type, byte[] bytes) {
         static Asset read(String type, String path) throws IOException {
             try (var stream = LocalWebServer.class.getResourceAsStream(path)) {
@@ -57,6 +62,10 @@ final class LocalWebServer implements AutoCloseable {
         return System.nanoTime() - lastPoll < TimeUnit.SECONDS.toNanos(3);
     }
 
+    Selection takeSelection() {
+        return selection.getAndSet(null);
+    }
+
     void publish(String json) {
         snapshot = new Asset(JSON, json.getBytes(StandardCharsets.UTF_8));
         published = System.nanoTime();
@@ -78,16 +87,28 @@ final class LocalWebServer implements AutoCloseable {
                 exchange.sendResponseHeaders(403, -1);
                 return;
             }
-            if (!"GET".equals(exchange.getRequestMethod())) {
-                response.set("Allow", "GET");
+            String path = exchange.getRequestURI().getRawPath();
+            var select = SELECT.matcher(path);
+            boolean changing = select.matches();
+            String method = changing ? "POST" : "GET";
+            if (!method.equals(exchange.getRequestMethod())) {
+                response.set("Allow", method);
                 exchange.sendResponseHeaders(405, -1);
                 return;
             }
-            String path = exchange.getRequestURI().getRawPath();
             Asset asset = files.get(path);
-            if ("/api/status".equals(path)) {
+            if (changing || "/api/status".equals(path)) {
                 if (!("Bearer " + token).equals(headers.getFirst("Authorization"))) {
                     exchange.sendResponseHeaders(403, -1);
+                    return;
+                }
+                if (changing) {
+                    try {
+                        selection.set(new Selection(Integer.parseInt(select.group(1)), Integer.parseInt(select.group(2))));
+                        exchange.sendResponseHeaders(202, -1);
+                    } catch (NumberFormatException invalid) {
+                        exchange.sendResponseHeaders(400, -1);
+                    }
                     return;
                 }
                 lastPoll = System.nanoTime();
@@ -107,6 +128,7 @@ final class LocalWebServer implements AutoCloseable {
     @Override
     public void close() {
         snapshot = WAITING;
+        selection.set(null);
         server.stop(0);
     }
 }
