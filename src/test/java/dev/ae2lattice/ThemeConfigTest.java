@@ -28,6 +28,7 @@ public class ThemeConfigTest {
             assertFalse(LatticeConfig.LAST_VIEW_TREE.get());
             assertFalse(LatticeConfig.ANIMATIONS.get());
             assertTrue(LatticeConfig.SIMPLIFY_ZOOMED_OUT.get());
+            assertEquals(8765, LatticeConfig.WEB_PORT.get().intValue());
         }
     }
 

@@ -82,17 +82,17 @@ public final class ServerHooks {
     public static void onServerTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         tick++;
-        if (SUBS.isEmpty()) return;
+        if (SUBS.isEmpty() && WebMonitorSessions.isEmpty()) return;
         int interval;
         try {
             interval = LatticeConfig.UPDATE_INTERVAL_TICKS.get();
         } catch (IllegalStateException notLoaded) {
             interval = 4;
         }
-        if (tick % interval != 0) return;
-
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
+        if (!WebMonitorSessions.isEmpty()) WebMonitorSessions.tick(server, tick, interval);
+        if (tick % interval != 0) return;
         var it = SUBS.entrySet().iterator();
         while (it.hasNext()) {
             var entry = it.next();
@@ -128,11 +128,13 @@ public final class ServerHooks {
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
         SUBS.remove(e.getEntity().getUUID());
+        WebMonitorSessions.remove(e.getEntity().getUUID());
     }
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent e) {
         SUBS.clear();
+        WebMonitorSessions.clear();
         LatticeTracker.clear();
     }
 

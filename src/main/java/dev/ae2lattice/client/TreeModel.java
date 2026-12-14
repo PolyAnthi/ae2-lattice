@@ -18,9 +18,10 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import dev.ae2lattice.net.SnapshotData;
 import dev.ae2lattice.net.SnapshotData.KeyState;
-
+import dev.ae2lattice.net.SnapshotData.MachineState;
 import dev.ae2lattice.net.SnapshotData.PatternInfo;
 import dev.ae2lattice.net.SnapshotData.PatternState;
+import dev.ae2lattice.net.SnapshotData.Target;
 
 /** Client-side graph of the running job: one node per pattern (step), plus leaf nodes for raw materials. */
 public final class TreeModel {
@@ -139,10 +140,35 @@ public final class TreeModel {
             layoutChanged = true;
         }
         states.clear();
-        for (var s : d.states) states.put(s.id(), dev.ae2lattice.ProviderFilter.withoutProviders(s));
+        for (var s : d.states) states.put(s.id(), primaryFirst(dev.ae2lattice.ProviderFilter.withoutProviders(s)));
         keys.clear();
         for (var k : d.keys) keys.put(k.key(), k);
         return newJob;
+    }
+
+    /** Pick once per snapshot so the chip, its hover and the chooser agree even on older servers.
+     * Keep the received snapshot and the relative order of the other machines intact. */
+    private static PatternState primaryFirst(PatternState step) {
+        var machines = step.machines();
+        if (machines.size() < 2 || (step.inMachines() == 0 && step.remainingRuns() == 0)) return step;
+
+        var primary = step.problem();
+        if (step.servedBy() == null && step.inMachines() != 0) {
+            // A confirmed running recipe wins even if the machine exposes no progress timer.
+            for (var m : machines) {
+                if (m.state() == MachineState.WORKING && m.target() == Target.THIS_STEP) {
+                    primary = m;
+                    break;
+                }
+            }
+            if (primary == null) primary = step.progressing();
+        }
+        if (primary == null || primary == machines.get(0)) return step;
+        var ordered = new ArrayList<>(machines);
+        ordered.remove(primary);
+        ordered.add(0, primary);
+        return new PatternState(step.id(), step.remainingRuns(), step.inMachines(), step.sinceOutputTicks(),
+                List.copyOf(ordered), step.servedBy());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -425,7 +451,8 @@ public final class TreeModel {
             return Status.DONE;
         }
         var s = states.get(n.patternId);
-        if (hasProblem(s)) return Status.STALLED;
+        // A secondary fault remains visible in the tooltip and chooser while another machine works.
+        if (hasProblem(s) && s.machines().get(0).state().problem) return Status.STALLED;
         if (s != null && s.inMachines() > 0 && isQueued(s)) return Status.QUEUED;
         if (s != null && s.inMachines() != 0) return Status.CRAFTING;
         if (s != null && s.remainingRuns() > 0) return Status.SCHEDULED;

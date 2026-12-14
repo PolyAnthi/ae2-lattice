@@ -10,7 +10,8 @@ import static org.junit.Assert.*;
 public class OptionalFeaturesTest {
     @Test
     public void oldClientNewServerAndNewClientOldServerAcceptAbsentExtensions() {
-        for (var predicate : List.of(NetworkCompatibility.ACCEPT_RAW_RESOURCES, NetworkCompatibility.ACCEPT_CRAFTING_CONTROL)) {
+        for (var predicate : List.of(NetworkCompatibility.ACCEPT_RAW_RESOURCES, NetworkCompatibility.ACCEPT_CRAFTING_CONTROL,
+                NetworkCompatibility.ACCEPT_WEB_MONITOR)) {
             assertTrue(predicate.test(NetworkRegistry.ABSENT.version()));
             assertTrue(predicate.test(NetworkRegistry.ACCEPTVANILLA));
             assertTrue(predicate.test("1"));

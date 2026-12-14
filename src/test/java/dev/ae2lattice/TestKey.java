@@ -13,7 +13,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /** Identity keys keep count tests independent of a running Minecraft registry or world. */
-public final class TestKey extends AEKey {
+public class TestKey extends AEKey {
     public AEKeyType getType() { throw new UnsupportedOperationException(); }
     public AEKey dropSecondary() { return this; }
     public CompoundTag toTag() { throw new UnsupportedOperationException(); }

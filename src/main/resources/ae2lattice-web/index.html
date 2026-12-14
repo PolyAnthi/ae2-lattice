@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Crafting Status · Lattice</title>
+  <link rel="icon" href="/logo.png">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <aside id="processors" class="panel" hidden>
+    <h2>Crafting CPUs</h2>
+    <div id="cpu-list" class="inset"></div>
+    <p id="cpu-help" role="status"></p>
+  </aside>
+  <main class="panel">
+    <header>
+      <button id="toggle-cpus" aria-controls="processors" aria-expanded="false" hidden>CPUs</button>
+      <h1>Crafting Status<span id="state" role="status"></span></h1>
+      <div id="output" hidden>
+        <img class="sprite" alt="">
+        <span id="quantity"></span>
+        <span id="output-name"></span>
+        <span id="percent"></span>
+      </div>
+    </header>
+
+    <div id="toolbar">
+      <label class="search" hidden>
+        <input class="inset" id="query" type="search" autocomplete="off" placeholder="Search…" aria-label="Search items and machines" title="Search items and machines (/). Press Enter to step through matches.">
+        <span id="matches" aria-live="polite"></span>
+      </label>
+      <span id="source" hidden>AE2 item counts</span>
+      <div id="zoom" hidden>
+        <button id="out" aria-label="Zoom out" title="Zoom out">−</button>
+        <button id="scale" title="Actual size">100%</button>
+        <button id="in" aria-label="Zoom in" title="Zoom in">+</button>
+      </div>
+      <button id="theme" title="Cycle Classic, Dracula and Nord (T)">Classic</button>
+      <button id="fit-view" title="Fit tree (F)" hidden>Fit</button>
+      <button id="show-list" title="Show counts in a grid (G)" hidden>Grid</button>
+      <button id="show-tree" title="Show the crafting tree (G)" hidden>Tree</button>
+    </div>
+
+    <div id="viewport" class="inset">
+      <section id="empty">
+        <h2 id="message">Connecting to Minecraft…</h2>
+        <p id="hint"></p>
+      </section>
+      <section id="workspace" hidden>
+        <div id="viewer">
+          <div id="canvas" aria-label="Crafting tree. Drag to pan, scroll to zoom, select a step for details.">
+            <div id="world">
+              <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="cards"></div>
+            </div>
+          </div>
+          <div id="list" hidden>
+            <table>
+              <thead><tr><th>Item or fluid</th><th>Status</th><th>Ready in CPU</th><th>In machine</th><th>To do</th><th id="machine-heading">Machine</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="no-results" hidden>No matching entries</p>
+          </div>
+        </div>
+        <aside id="inspector" hidden>
+          <div class="detail-title">
+            <img class="sprite" alt="">
+            <h2 id="selected-name"></h2>
+            <button id="dismiss" title="Close details (Esc)" aria-label="Close details">×</button>
+          </div>
+          <div id="detail"></div>
+        </aside>
+      </section>
+    </div>
+    <footer hidden>
+      <div id="filters" aria-label="Filter by status"></div>
+      <span id="help">Click recipe · Drag · Scroll</span>
+    </footer>
+  </main>
+  <template id="card">
+    <button class="node">
+      <span class="node-body">
+        <img class="sprite" alt="">
+        <span><strong></strong><span class="counts"></span></span>
+      </span>
+      <span class="destination">
+        <img class="sprite" alt=""><span class="machine-name"></span><span class="machine-state"></span><span class="extra"></span>
+        <progress max="1" aria-label="Machine progress" hidden></progress>
+      </span>
+    </button>
+  </template>
+</body>
+</html>

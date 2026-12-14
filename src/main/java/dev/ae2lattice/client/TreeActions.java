@@ -2,9 +2,12 @@ package dev.ae2lattice.client;
 
 import java.util.List;
 
+import org.jetbrains.annotations.Nullable;
+
 import appeng.api.stacks.AmountFormat;
 import appeng.api.stacks.GenericStack;
 import dev.ae2lattice.net.SnapshotData.MachineInfo;
+import dev.ae2lattice.net.SnapshotData.MachineState;
 import dev.ae2lattice.net.SnapshotData.PatternInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +18,19 @@ final class TreeActions {
 
     static String plainText(String text) {
         return FORMATTING.matcher(text).replaceAll("");
+    }
+
+    static String formatStorage(long bytes) {
+        if (bytes >= 1_000_000) return String.format("%.2fM", bytes / 1_000_000.0);
+        if (bytes >= 1_000) return String.format("%.2fK", bytes / 1_000.0);
+        return String.valueOf(bytes);
+    }
+
+    /** A preview can have target OTHER even while idle. Only override the label for a running machine. */
+    @Nullable
+    static String otherWorkStatus(MachineInfo machine, long inMachines) {
+        if (machine.state() != MachineState.WORKING || machine.workingOnThisStep(inMachines)) return null;
+        return inMachines > 0 ? "queued" : "busy";
     }
 
     static String patternText(PatternInfo pattern) {

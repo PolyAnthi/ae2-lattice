@@ -73,6 +73,9 @@ public final class TreeOverlay {
 
     private static boolean treeMode;
     private static WeakReference<Screen> bound = new WeakReference<>(null);
+    private static Button gridWebButton;
+    private static String webHint;
+    private static List<Component> webTooltip = List.of();
 
     // camera (world units = GUI pixels at zoom 1)
     private static final TreeCamera camera = new TreeCamera();
@@ -158,11 +161,35 @@ public final class TreeOverlay {
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(
                         Component.literal("Show the Lattice crafting tree")))
                 .build());
+        webHint = "Open a read-only monitor on this computer.\n"
+                + (WebDashboard.supported() ? "Keep watching after closing this screen."
+                        : "Keep Crafting Status open on this server.")
+                + "\nCtrl-click to copy the private link. Shift-click to stop.";
+        webTooltip = webHint.lines().<Component>map(Component::literal).toList();
+        gridWebButton = Button.builder(Component.literal(webLabel()), b -> openWeb())
+                .bounds(bx - 46, by, 44, 14)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(webHint)))
+                .build();
+        e.addListener(gridWebButton);
+    }
+
+    private static String webLabel() {
+        return WebDashboard.running() ? "Web on" : "Web";
+    }
+
+    private static void openWeb() {
+        notice = WebDashboard.click();
+        noticeUntil = Util.getMillis() + 3500;
+        gridWebButton.setMessage(Component.literal(webLabel()));
+        gridWebButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                Component.literal(notice + "\n" + webHint)));
     }
 
     @SubscribeEvent
     public static void onClosing(ScreenEvent.Closing e) {
         if (e.getScreen() instanceof CraftingCPUScreen<?> && e.getScreen() == bound.get()) {
+            WebDashboard.clear();
+            gridWebButton = null;
             popup = Popup.NONE;
             ClientFeatures.reset();
             ClientState.setSubscribed(false);
@@ -460,6 +487,7 @@ public final class TreeOverlay {
         bx = headerButton(g, font, bx, "Fit", mx, my, () -> needFit = true,
                 List.of(Component.literal(model.focusedNode() == null
                         ? "Fit the whole tree in view (F)" : "Fit the selected branch in view (F)")));
+        bx = headerButton(g, font, bx, webLabel(), mx, my, TreeOverlay::openWeb, webTooltip);
         bx = headerButton(g, font, bx, LatticeConfig.THEME.get().label(), mx, my, LatticeConfig::cycleTheme,
                 List.of(Component.literal("Theme: " + LatticeConfig.THEME.get().label()),
                         Component.literal("Click or press T to cycle Classic / Dracula / Nord"),
@@ -515,7 +543,7 @@ public final class TreeOverlay {
             }
         } else if (!ClientState.serverHasLattice()) {
             centered(g, font, "Lattice isn't installed on this server.", ink(ERROR, CANVAS));
-            centered2(g, font, "The tree needs the mod on both server and client.");
+            centered2(g, font, "Grid and Web can still show AE2 item counts.");
         } else if (!model.hasJob && celebrating != null && now - celebrateStart < CELEBRATE_MS) {
             drawCelebration(g, font, celebrating, now);
         } else if (!model.hasJob && ClientState.lastFinished != null) {
@@ -719,7 +747,7 @@ public final class TreeOverlay {
         }
 
         long inMachines = model.inMachines(n);
-        var problem = model.hasProblem(s) ? s.problem() : null;
+        var problem = st == Status.STALLED && s != null ? s.problem() : null;
         if (view.readable(0.62f)) {
             List<Component> lines = new ArrayList<>(3);
             if (n == model.root && model.last != null && model.last.finalOutput != null
@@ -794,8 +822,7 @@ public final class TreeOverlay {
 
         // machine chip
         if (s != null && !s.machines().isEmpty()) {
-            // show the machine with a problem first, otherwise the first one
-            var m = problem != null ? problem : s.machines().get(0);
+            var m = s.machines().get(0);
             int cx0 = x + 6, cy0 = y + H + 1, cx1 = x + W - 6, cy1 = cy0 + TreeModel.CHIP_H;
             boolean jam = problem != null;
             boolean hoverChip = mouseInGraph && wmx >= cx0 && wmx < cx1 && wmy >= cy0 && wmy < cy1;
@@ -823,13 +850,10 @@ public final class TreeOverlay {
                     gx0 + (cx1 - camera.x) * camera.zoom, gy0 + (cy1 - camera.y) * camera.zoom,
                     moreWidth == 0 ? Double.POSITIVE_INFINITY : gx0 + (moreX - camera.x) * camera.zoom));
             if (view.readable(0.6f)) {
-                String status = chipStatus(m);
+                String status = TreeActions.otherWorkStatus(m, s.inMachines());
                 Role statusRole = machineRole(m);
-                if (!forThisStep && m.state() == MachineState.WORKING) {
-                    // our items may be sitting in it, but it's processing something else right now
-                    status = s.inMachines() > 0 ? "queued" : "busy";
-                    statusRole = s.inMachines() > 0 ? WARNING : MUTED;
-                }
+                if (status == null) status = chipStatus(m);
+                else statusRole = s.inMachines() > 0 ? WARNING : MUTED;
                 pose.pushPose();
                 pose.translate(cx0 + 13, cy0 + 3, 0);
                 pose.scale(0.6f, 0.6f, 1);
@@ -1442,7 +1466,7 @@ public final class TreeOverlay {
             } else {
                 g.blit(AE_STATES, ix, 0, 64, 64, 16, 16, 256, 256);           // storage level icon
                 ix += 16 + 1;
-                String st = formatStorage(cpu.storage());
+                String st = TreeActions.formatStorage(cpu.storage());
                 g.drawString(font, st, ix, 4, ink(TEXT, row), false);
                 ix += font.width(st) + 1;
                 if (cpu.coProcessors() > 0) {
@@ -1458,24 +1482,20 @@ public final class TreeOverlay {
             }
 
             int serial = cpu.serial();
-            hits.add(new Hit(x, y, x + 67, y + 22, () -> {
-                if (serial == sm.getSelectedCpuSerial()) return; // already showing this CPU
-                popup = Popup.NONE;
-                ClientFeatures.reset();
-                sm.selectCpu(serial);
-                ClientState.MODEL.clear();
-                ClientState.resubscribe();
-                needFit = true;
-                flyers.clear();
-            }, null, cpuTooltipRich(cpu, name)));
+            hits.add(new Hit(x, y, x + 67, y + 22, () -> selectCpu(sm, serial), null, cpuTooltipRich(cpu, name)));
             y += 22 + 1;
         }
     }
 
-    private static String formatStorage(long bytes) {
-        if (bytes >= 1_000_000) return String.format("%.2fM", bytes / 1_000_000.0);
-        if (bytes >= 1_000) return String.format("%.2fK", bytes / 1_000.0);
-        return String.valueOf(bytes);
+    static void selectCpu(CraftingStatusMenu menu, int serial) {
+        if (serial == menu.getSelectedCpuSerial()) return;
+        popup = Popup.NONE;
+        ClientFeatures.reset();
+        menu.selectCpu(serial);
+        ClientState.MODEL.clear();
+        ClientState.resubscribe();
+        needFit = true;
+        flyers.clear();
     }
 
     private static boolean overCpuList(double mx, double my) {

@@ -1,3 +1,43 @@
+## 1.0.15
+
+- Click **Web** in Crafting Status to keep watching the selected CPU after closing the Minecraft
+  screen. Stay in the world and keep the game running.
+- Select a CPU in the browser's left panel to follow a different job. The in-game selection and
+  crafting controls stay separate. Opening Web directly on a CPU monitors that CPU alone.
+- Install this version on the client and server for background monitoring. On older servers,
+  selecting a CPU in the browser switches the open Minecraft screen too. Protocol 9 and optional
+  installs are unchanged.
+
+## 1.0.14
+
+- Open **Web** from Crafting Status to follow the same primary machine in the browser and in game.
+  The tree, list and machine details follow the running recipe as it moves between controllers,
+  even when the active machine has no progress timer.
+- Keep faults on other machines in the details panel. Idle, unloaded and switched-off machines
+  show their actual state. Only a machine running other work can show as busy or queued.
+- Install this update on the client. Existing protocol 9 servers work without an update.
+
+## 1.0.13
+
+- Match the browser monitor to the in-game crafting screen. Show the CPU list beside the tree,
+  use Lattice's colours and draw square recipe cards, machine strips and right-angled connections.
+- Show item and fluid sprites from the client's loaded resources, used byproducts and the amounts
+  still needed on each connection. Switch between Classic, Dracula and Nord in the browser.
+- Client-only update. Existing protocol 9 servers and the AE2-only grid remain supported.
+
+## 1.0.12
+
+- Open a read-only crafting monitor in your browser with **Web** on the client. Pan, zoom and
+  search the live tree, inspect machine progress and missing ingredients, or switch to a list.
+- View AE2's synced item counts and terminal CPU summaries even on servers without Lattice.
+  Detailed recipes and machines use the existing Tree view. Keep the crafting screen open for updates.
+- Show the machine running the recipe first on the crafting tree and in the machine chooser.
+  The progress bar, hover and click-to-highlight follow it when work moves to another machine.
+- Keep secondary machine faults visible in the tooltip and chooser without marking a running
+  recipe as stalled. If no machine is confirmed working on the recipe, faults still take priority.
+- The listener starts only on request, binds to 127.0.0.1 and stops on logout or Shift-click.
+  No server update is needed. Protocol 9 and optional installation on either side are unchanged.
+
 ## 1.0.11
 
 - Find GregTech ME Stocking Input Buses and Hatches on an interface subnet, including a second
