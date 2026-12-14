@@ -74,9 +74,8 @@ public final class TreeOverlay {
     private static boolean treeMode;
     private static WeakReference<Screen> bound = new WeakReference<>(null);
     private static Button gridWebButton;
-    private static final String WEB_HINT = "Open a read-only monitor on this computer.\n"
-            + "Keep Crafting Status open for updates.\nCtrl-click to copy the private link. Shift-click to stop.";
-    private static final List<Component> WEB_TOOLTIP = WEB_HINT.lines().<Component>map(Component::literal).toList();
+    private static String webHint;
+    private static List<Component> webTooltip = List.of();
 
     // camera (world units = GUI pixels at zoom 1)
     private static final TreeCamera camera = new TreeCamera();
@@ -162,9 +161,14 @@ public final class TreeOverlay {
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(
                         Component.literal("Show the Lattice crafting tree")))
                 .build());
+        webHint = "Open a read-only monitor on this computer.\n"
+                + (WebDashboard.supported() ? "Keep watching after closing this screen."
+                        : "Keep Crafting Status open on this server.")
+                + "\nCtrl-click to copy the private link. Shift-click to stop.";
+        webTooltip = webHint.lines().<Component>map(Component::literal).toList();
         gridWebButton = Button.builder(Component.literal(webLabel()), b -> openWeb())
                 .bounds(bx - 46, by, 44, 14)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(WEB_HINT)))
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(webHint)))
                 .build();
         e.addListener(gridWebButton);
     }
@@ -178,7 +182,7 @@ public final class TreeOverlay {
         noticeUntil = Util.getMillis() + 3500;
         gridWebButton.setMessage(Component.literal(webLabel()));
         gridWebButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
-                Component.literal(notice + "\n" + WEB_HINT)));
+                Component.literal(notice + "\n" + webHint)));
     }
 
     @SubscribeEvent
@@ -483,7 +487,7 @@ public final class TreeOverlay {
         bx = headerButton(g, font, bx, "Fit", mx, my, () -> needFit = true,
                 List.of(Component.literal(model.focusedNode() == null
                         ? "Fit the whole tree in view (F)" : "Fit the selected branch in view (F)")));
-        bx = headerButton(g, font, bx, webLabel(), mx, my, TreeOverlay::openWeb, WEB_TOOLTIP);
+        bx = headerButton(g, font, bx, webLabel(), mx, my, TreeOverlay::openWeb, webTooltip);
         bx = headerButton(g, font, bx, LatticeConfig.THEME.get().label(), mx, my, LatticeConfig::cycleTheme,
                 List.of(Component.literal("Theme: " + LatticeConfig.THEME.get().label()),
                         Component.literal("Click or press T to cycle Classic / Dracula / Nord"),

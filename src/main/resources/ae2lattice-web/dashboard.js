@@ -12,8 +12,8 @@ const machineStates = {
   UNLOADED: 'Unloaded', UNKNOWN: 'Status unknown'
 };
 const messages = {
-  closed: ['Open Crafting Status', 'Open an AE2 crafting CPU or the Crafting Status screen in Minecraft. Keep it open to see live updates here.'],
-  waiting: ['Waiting for crafting data', 'Keep Crafting Status open and Minecraft running. Check that the game is unpaused.'],
+  closed: ['Open Crafting Status', 'Open Crafting Status in Minecraft and click Web to reconnect. Older servers require the screen to stay open.'],
+  waiting: ['Waiting for crafting data', 'Keep Minecraft running and check that the game is unpaused.'],
   idle: ['CPU idle', 'This crafting CPU has no active job.'],
   unselected: ['No CPU selected', 'Select a crafting CPU to start monitoring it.'],
   blocked: ['Can’t store contents', 'ME storage cannot accept the remaining items or fluids. Open Grid in Minecraft to check storage capacity and filters.'],

@@ -26,6 +26,7 @@ public class Lattice {
         LatticeNetwork.register();
         dev.ae2lattice.net.RawResourceNetwork.register();
         dev.ae2lattice.net.CraftingControlNetwork.register();
+        dev.ae2lattice.net.WebMonitorNetwork.register();
         MinecraftForge.EVENT_BUS.register(ServerHooks.class);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::commonSetup);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(

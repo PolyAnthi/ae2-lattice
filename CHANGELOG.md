@@ -1,3 +1,13 @@
+## 1.0.15
+
+- Click **Web** in Crafting Status to keep watching the selected CPU after closing the Minecraft
+  screen. Stay in the world and keep the game running.
+- Select a CPU in the browser's left panel to follow a different job. The in-game selection and
+  crafting controls stay separate. Opening Web directly on a CPU monitors that CPU alone.
+- Install this version on the client and server for background monitoring. On older servers,
+  selecting a CPU in the browser switches the open Minecraft screen too. Protocol 9 and optional
+  installs are unchanged.
+
 ## 1.0.14
 
 - Open **Web** from Crafting Status to follow the same primary machine in the browser and in game.

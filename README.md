@@ -12,8 +12,8 @@ connects, which machine is working on it, and what that machine is actually doin
 
 - **Tree view** on AE2's Crafting Status screen - toggle with the **Tree** button, back with **Grid** (or `G`).
   Remembers which view you used last (configurable).
-- **[Browser monitor](#browser-monitor)** for a second screen. Follow a live tree, inspect steps or search
-  a table of item counts. The Web button only needs a client update.
+- **[Browser monitor](#browser-monitor)** for a second screen. Follow a live tree, switch CPUs and
+  search item counts. With Lattice 1.0.15 on both sides you can close the in-game crafting screen.
 - **Client themes**: Classic (light), Dracula, and Nord. Click the theme name in the tree toolbar
   or press `T` to cycle; the choice is saved locally. Status text uses colours chosen for its background,
   including darker amber for "to do" on Classic. Lattice text/surface pairs are checked for at least 4.5:1
@@ -123,23 +123,30 @@ connects, which machine is working on it, and what that machine is actually doin
 
 ## Browser monitor
 
-Install Lattice **1.0.14** on the **client**. Open a crafting CPU or AE2's Crafting Status
+Install Lattice **1.0.15** on the **client**. Open a crafting CPU or AE2's Crafting Status
 and click **Web** in Tree or Grid. Your browser opens a private link on the same computer.
 **Ctrl-click Web** to copy the link instead. **Shift-click Web** stops the monitor and invalidates the link.
 
 ![Browser monitor showing an example crafting job](docs/web.png)
 
-**Keep the crafting screen open in Minecraft.** AE2 syncs the selected CPU while that menu is open.
-Switch CPUs in Minecraft. In a terminal, the **Crafting CPUs** panel on the left shows the other
-CPUs and their progress. On a narrow window, click **CPUs** to open the panel.
-Closing the crafting screen clears the browser until you reopen it.
-Leaving the world stops the listener. In singleplayer, keep the game unpaused while switching windows.
+**With 1.0.15 on both sides**, click **Web** in a terminal's Crafting Status screen, then close the
+screen and carry on playing. Click a row in **Crafting CPUs** to change the monitored job. In a
+narrow window, click **CPUs** to open the panel. Browser selection is independent of the in-game
+selection. Opening **Web** directly on a crafting CPU follows just that CPU.
 
-- In **Tree** on a Lattice server, the browser receives recipes, machine status, reported progress,
-  and ingredients missing for the next craft. An existing protocol 9 server works without an update.
+The server checks the open menu when you start monitoring. Only CPUs from that menu on the same
+network can be viewed. Click **Web** again to refresh the CPU list or monitor another network.
+Updates pause when the browser stops polling. After two minutes without requests, reopen **Web**
+to start a new session. Leaving the world stops the listener. In singleplayer, keep the game unpaused.
+
+**On older servers**, keep the crafting screen open. The browser mirrors the screen and selecting
+a CPU in the browser also selects it in Minecraft. Closing the screen clears the browser.
+
+- Background monitoring and **Tree** on a Lattice server show recipes, machine status, reported
+  progress and ingredients missing for the next craft.
 - The tree and table follow the same primary machine as the in-game card. Select a step to see
   other machines and any faults they report, even when the primary is running normally.
-- In **Grid**, or on a server without Lattice, the browser shows AE2's item and fluid counts.
+- When mirroring **Grid**, or on a server without Lattice, the browser shows AE2's item and fluid counts.
   The tree and machine details require the data sent by Lattice. A modified AE2 build that changes
   the grid's internal status field may only expose CPU summaries in this mode.
 - Drag to pan, scroll to zoom, and press **F** to fit. Select a card to highlight its inputs and see
@@ -152,7 +159,8 @@ Leaving the world stops the listener. In singleplayer, keep the game unpaused wh
 - The client sends small previews of loaded item, fluid and machine sprites. Animated textures
   show a single frame. Custom 3D models can show a flat texture or just their name.
 
-The monitor is read-only and starts on demand. It listens only on `127.0.0.1` and serves the page
+The monitor starts on demand and cannot submit, cancel, suspend or resume crafts.
+It listens only on `127.0.0.1` and serves the page
 locally. Keep the link private. It can show crafting data, including machine names and
 locations, for the current session. If port `8765` is busy, set `web.port` to `0` for an automatically
 assigned port in `config/ae2lattice-client.toml`, then restart the client.
@@ -188,7 +196,7 @@ Put the JAR in the `mods` folder on each side where you want Lattice. Installati
 - A client with Lattice can join a server without it and use the browser's AE2 item table.
   The tree view needs Lattice on the server to receive data.
 
-Version `1.0.14` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
+Version `1.0.15` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
 share the same base protocol (9). A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -271,7 +279,7 @@ Modrinth token or CurseForge token is needed. The upstream publishing destinatio
    Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
    to make the manual **Run workflow** button available.
 2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
-   `CHANGELOG.md`. Commit and push. This build is `1.0.14`. The next delivered fix should be `1.0.15`.
+   `CHANGELOG.md`. Commit and push. This build is `1.0.15`. The next delivered fix should be `1.0.16`.
 3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
    its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
    Later main pushes with the same version still build/test, then skip publication successfully.
@@ -281,8 +289,8 @@ You can also use **Actions → Release → Run workflow** and select a release b
 commit yourself and push that tag:
 
 ```sh
-git tag -a v1.0.14 -m "Lattice 1.0.14"
-git push origin v1.0.14
+git tag -a v1.0.15 -m "Lattice 1.0.15"
+git push origin v1.0.15
 ```
 
 All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility
