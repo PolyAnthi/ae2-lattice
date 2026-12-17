@@ -12,6 +12,7 @@
     "CraftingCPUMenuAccessor",
     "PatternProviderLogicAccessor",
     "PatternProviderLogicMixin",
+    "NetworkStorageMixin",
     "AbstractFurnaceAccessor",
     "CraftingServiceAccessor",
     "MolecularAssemblerAccessor"

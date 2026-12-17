@@ -18,6 +18,24 @@ public class ProviderDispatchMixinTest {
         check("appeng.helpers.patternprovider.PatternProviderLogic", ProviderDispatchMixinTest::verifyDispatch);
     }
 
+    @Test
+    public void storageHookOnlyObservesTheExtractionResult() throws Exception {
+        check("appeng.me.storage.NetworkStorage", node -> {
+            int observations = 0;
+            for (var method : node.methods) {
+                for (var insn : method.instructions) {
+                    if (!(insn instanceof MethodInsnNode call)) continue;
+                    if (call.name.contains("ae2lattice$observePull")) {
+                        assertEquals("extract", method.name);
+                        observations++;
+                    }
+                    if (method.name.equals("extract")) assertNotEquals("isCancelled", call.name);
+                }
+            }
+            assertEquals(1, observations);
+        });
+    }
+
     private static void check(String target, java.util.function.Consumer<ClassNode> verify) throws Exception {
         var resource = target.replace('.', '/') + ".class";
         try (var input = ProviderDispatchMixinTest.class.getClassLoader().getResourceAsStream(resource)) {
