@@ -30,7 +30,9 @@ final class TreeActions {
     @Nullable
     static String otherWorkStatus(MachineInfo machine, long inMachines) {
         if (machine.state() != MachineState.WORKING || machine.workingOnThisStep(inMachines)) return null;
-        return inMachines > 0 ? "queued" : "busy";
+        if (inMachines > 0) return "queued";
+        // This timer belongs to the machine's current run. The viewed CPU has no attributable run here.
+        return machine.hasProgress() ? "busy " + (int) (100 * Math.max(0, machine.fraction())) + "%" : "busy";
     }
 
     static String patternText(PatternInfo pattern) {

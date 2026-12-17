@@ -1,3 +1,22 @@
+## 1.0.17
+
+- Keep the selected mixer visible as queued when a pattern provider sends inputs to one of several
+  adjacent machines of the same type and that machine is still running another recipe.
+- Remember recent ingredient pulls through an interface subnet so a toggle bus can switch away
+  before the next scan. The EBF's live recipe still has to match the pattern.
+- Show a busy machine's current percentage in game and in the browser. Its timer does not advance
+  a crafting step that the selected CPU has yet to dispatch.
+- Update the server for machine tracking and the client for the new timer display. Both changes
+  work independently with older builds on protocol 9.
+
+## 1.0.16
+
+- Fix missing machine labels for GregTech chance outputs when an AE2 pattern uses an estimated
+  yield, such as 100 Wither Roses for one Withering Powder.
+- Match the requested chance output and all consumed ingredients in proportion. Guaranteed outputs
+  still require the encoded output ratio. AE2 continues to determine outstanding and returned amounts.
+- Install this fix on the server. Older clients remain compatible through protocol 9.
+
 ## 1.0.15
 
 - Click **Web** in Crafting Status to keep watching the selected CPU after closing the Minecraft

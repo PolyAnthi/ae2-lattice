@@ -51,6 +51,10 @@ connects, which machine is working on it, and what that machine is actually doin
     click-to-highlight follow it when work switches machines. Faults on other machines remain visible
     in the recipe tooltip and chooser. This only needs a client update.
   - GregTech CEu machines and multiblocks: recipe progress, idle / switched off, and GregTech's own waiting reason
+  - Starting with server version 1.0.16, a GregTech chance output can match an estimated pattern.
+    For example, a Macerator processing one Wither Rose at a time can match a pattern for 100 roses
+    per Withering Powder. Lattice checks the output and the proportions of all consumed ingredients.
+    The estimate never guarantees a drop or changes AE2's counts.
   - Shared multiblock hatches/buses: inspect every attached controller, including block-shared EBFs.
     Each controller's active recipe determines its association; sharing a hatch does not duplicate the
     recipe's outstanding count. This needs a server update and works with older Lattice clients.
@@ -58,8 +62,10 @@ connects, which machine is working on it, and what that machine is actually doin
   - AE2 Molecular Assemblers: crafting progress, no power
   - When a pattern provider directly touches several machines of the same recipe type, a to-do step
     can show them even while they run other recipes. Click `+N` to inspect the other possible destinations.
-    Once the step has work in flight, only confirmed machines from that group stay listed. This requires
-    Lattice 1.0.10 or later on the server and works with older clients.
+    Once the step has work in flight, only confirmed machines from that group stay listed. Starting
+    with server version 1.0.17, Lattice observes which face AE2 picked when sending ingredients. If the
+    selected machine is still processing another recipe, the step shows as queued. Clients on 1.0.17
+    show a busy machine's percentage even before this CPU sends its own ingredients.
   - Subnet setups (pattern provider → ME interface → storage bus → machine) are followed to the real machine.
     A fully resolved route to one controller shows its destination before the recipe starts, including
     a dedicated EBF subnet with several input buses/hatches. Multiple destinations still need recipe evidence.
@@ -67,7 +73,8 @@ connects, which machine is working on it, and what that machine is actually doin
     facing another interface on it. Lattice checks the controllers' running recipes and revisits active
     routes as toggle buses switch. Ingredients buffered in MegaCells ME Cell Docks can count toward
     outstanding work before an EBF starts. Only a matching recipe confirms a stocking controller.
-    This needs Lattice 1.0.11 or later on the server.
+    This needs Lattice 1.0.11 or later on the server. Version 1.0.17 also remembers recent stocking
+    pulls through a watched interface subnet for five seconds, covering turns between scans.
   - MAE2 Pattern/Item/Fluid Multi-P2P and ordinary item/fluid or MAE2 Pattern P2P routes are followed through
     their connected outputs to the real machines/controllers. Shared outputs still require a recipe match;
     unrelated machines are excluded. This routing fix needs a server update and works with older Lattice clients.
@@ -196,7 +203,7 @@ Put the JAR in the `mods` folder on each side where you want Lattice. Installati
 - A client with Lattice can join a server without it and use the browser's AE2 item table.
   The tree view needs Lattice on the server to receive data.
 
-Version `1.0.15` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
+Version `1.0.17` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
 share the same base protocol (9). A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -279,7 +286,7 @@ Modrinth token or CurseForge token is needed. The upstream publishing destinatio
    Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
    to make the manual **Run workflow** button available.
 2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
-   `CHANGELOG.md`. Commit and push. This build is `1.0.15`. The next delivered fix should be `1.0.16`.
+   `CHANGELOG.md`. Commit and push. This build is `1.0.17`. The next delivered fix should be `1.0.18`.
 3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
    its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
    Later main pushes with the same version still build/test, then skip publication successfully.
@@ -289,8 +296,8 @@ You can also use **Actions → Release → Run workflow** and select a release b
 commit yourself and push that tag:
 
 ```sh
-git tag -a v1.0.15 -m "Lattice 1.0.15"
-git push origin v1.0.15
+git tag -a v1.0.17 -m "Lattice 1.0.17"
+git push origin v1.0.17
 ```
 
 All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility

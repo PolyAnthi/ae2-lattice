@@ -3,9 +3,10 @@ package dev.ae2lattice.server;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -26,26 +27,34 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
         outputs = combine(outputs);
     }
 
-    record Content(List<GenericStack> alternatives) {
+    record Content(List<GenericStack> alternatives, boolean chanced) {
+        Content(List<GenericStack> alternatives) {
+            this(alternatives, false);
+        }
+
         @Nullable GenericStack forKey(AEKey key) {
             return alternatives.stream().filter(s -> s.what().equals(key)).findFirst().orElse(null);
         }
     }
 
     private static List<Content> combine(List<Content> contents) {
-        var groups = new ArrayList<Map<AEKey, Long>>();
+        if (contents.size() <= 1) return List.copyOf(contents);
+        record Group(Map<AEKey, Long> amounts, boolean chanced) {}
+        var groups = new LinkedHashMap<Set<AEKey>, Group>();
         for (var content : contents) {
             var amounts = new LinkedHashMap<AEKey, Long>();
             for (var stack : content.alternatives) amounts.put(stack.what(), stack.amount());
-            var existing = groups.stream().filter(g -> g.keySet().equals(amounts.keySet())).findFirst().orElse(null);
-            if (existing == null) groups.add(amounts);
-            else amounts.forEach((key, amount) -> existing.merge(key, amount, Math::addExact));
+            groups.merge(amounts.keySet(), new Group(amounts, content.chanced), (a, b) -> {
+                b.amounts.forEach((key, amount) -> a.amounts.merge(key, amount, Math::addExact));
+                // A guaranteed stack of the same output keeps strict matching.
+                return new Group(a.amounts, a.chanced && b.chanced);
+            });
         }
-        return groups.stream().map(g -> new Content(g.entrySet().stream()
-                .map(e -> new GenericStack(e.getKey(), e.getValue())).toList())).toList();
+        return groups.values().stream().map(g -> new Content(g.amounts.entrySet().stream()
+                .map(e -> new GenericStack(e.getKey(), e.getValue())).toList(), g.chanced)).toList();
     }
 
-    /** Match consumed inputs relative to the primary output; parallel batches can scale both. */
+    /** Only the output requested by the pattern can change how we compare batch sizes. */
     boolean matches(IPatternDetails pattern) {
         var primary = pattern.getPrimaryOutput();
         if (primary == null || primary.amount() <= 0 || inputs.isEmpty()) return false;
@@ -56,12 +65,12 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
             // Most subnet destinations make a different product; avoid expanding pattern alternatives for them.
             if (expected == null) expected = fromPattern(pattern);
             if (expected == null) return false;
-            if (matchesInputs(expected.inputs, primary.amount(), actual.amount())) return true;
+            if (matchesInputs(expected.inputs, primary.amount(), actual.amount(), output.chanced)) return true;
         }
         return false;
     }
 
-    private boolean matchesInputs(List<Content> expected, long patternOutput, long machineOutput) {
+    private boolean matchesInputs(List<Content> expected, long patternOutput, long machineOutput, boolean chanced) {
         // Assign each pattern input to one machine ingredient. Overlapping alternatives are ambiguous;
         // do not claim a match in that case. Multiple pattern slots of the same item are combined.
         var supplied = new BigInteger[inputs.size()];
@@ -86,9 +95,14 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
             required[index] = ingredient.amount();
             supplied[index] = supplied[index].add(BigInteger.valueOf(selected.amount()));
         }
+        // GT reports the stack on a successful roll. AE2 can encode a conservative estimate
+        // (e.g. 100 roses per powder). Compare every input against the first input instead.
+        if (required[0] == null) return false;
+        var patternScale = chanced ? supplied[0] : BigInteger.valueOf(patternOutput);
+        var machineScale = BigInteger.valueOf(chanced ? required[0] : machineOutput);
         for (int i = 0; i < inputs.size(); i++) {
-            if (required[i] == null || !supplied[i].multiply(BigInteger.valueOf(machineOutput))
-                    .equals(BigInteger.valueOf(required[i]).multiply(BigInteger.valueOf(patternOutput)))) return false;
+            if (required[i] == null || !supplied[i].multiply(machineScale)
+                    .equals(BigInteger.valueOf(required[i]).multiply(patternScale))) return false;
         }
         return true;
     }
@@ -114,7 +128,7 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
 
     @Nullable static RecipeIdentity cooking(AbstractCookingRecipe recipe, RegistryAccess registries) {
         var inputs = new ArrayList<Content>();
-        for (var ingredient : recipe.getIngredients()) inputs.add(items(ingredient));
+        for (var ingredient : recipe.getIngredients()) inputs.add(items(ingredient, false));
         var result = recipe.getResultItem(registries);
         var key = AEItemKey.of(result);
         return usable(inputs, key == null ? List.of()
@@ -142,8 +156,9 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
                 // Non-consumed GT catalysts/circuits are not supplied by the processing pattern.
                 if (input && Reflect.field(content, "chance") instanceof Integer chance && chance == 0) continue;
                 Object ingredient = Reflect.field(content, "content");
+                boolean chanced = !input && Boolean.TRUE.equals(Reflect.invoke(content, "isChanced"));
                 if (ingredient instanceof Ingredient item) {
-                    result.add(items(item));
+                    result.add(items(item, chanced));
                 } else if (Reflect.invoke(ingredient, "getStacks") instanceof FluidStack[] fluids) {
                     var alternatives = new ArrayList<GenericStack>();
                     Object amount = Reflect.invoke(ingredient, "getAmount");
@@ -151,7 +166,7 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
                         alternatives.add(new GenericStack(AEFluidKey.of(fluid),
                                 amount instanceof Number n ? n.longValue() : fluid.getAmount()));
                     }
-                    result.add(new Content(List.copyOf(alternatives)));
+                    result.add(new Content(List.copyOf(alternatives), chanced));
                 }
                 // Other GT capabilities (energy, computation, etc.) are not AE2 pattern ingredients.
             }
@@ -159,7 +174,7 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
         return List.copyOf(result);
     }
 
-    private static Content items(Ingredient ingredient) {
+    private static Content items(Ingredient ingredient, boolean chanced) {
         var alternatives = new ArrayList<GenericStack>();
         Object amount = Reflect.invoke(ingredient, "getAmount");
         for (var stack : ingredient.getItems()) {
@@ -167,6 +182,6 @@ record RecipeIdentity(List<Content> inputs, List<Content> outputs) {
             if (key != null) alternatives.add(new GenericStack(key,
                     amount instanceof Number n ? n.longValue() : stack.getCount()));
         }
-        return new Content(List.copyOf(alternatives));
+        return new Content(List.copyOf(alternatives), chanced);
     }
 }

@@ -149,9 +149,9 @@ public class WebSnapshotTest {
         assertFalse(preview.has("chipStatus"));
         assertFalse(preview.has("busy"));
         var other = machines.get(1).getAsJsonObject();
-        assertEquals("busy", other.get("chipStatus").getAsString());
+        assertEquals("busy 25%", other.get("chipStatus").getAsString());
+        assertFalse("A busy machine's timer must not fill the step progress bar", other.has("progress"));
         assertEquals("Another recipe", other.get("busy").getAsString());
-        assertFalse(other.has("progress"));
     }
 
     @Test

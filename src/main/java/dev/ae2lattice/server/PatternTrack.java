@@ -4,6 +4,8 @@ import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.jetbrains.annotations.Nullable;
+
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
 import dev.ae2lattice.net.SnapshotData.Target;
@@ -54,7 +56,7 @@ public final class PatternTrack {
             if (target == Target.THIS_STEP && exactRecipe) confirmed = true;
             // Once this route is confirmed for the pattern, keep its busy/queued preview too.
             // The caller still attributes current progress to THIS_STEP or OTHER independently.
-            return !requiresRecipeMatch || confirmed;
+            return !requiresRecipeMatch || confirmed || used;
         }
     }
 
@@ -76,13 +78,21 @@ public final class PatternTrack {
     }
 
     void observeProvider(ICraftingProvider provider, boolean dispatched) {
-        var routes = MachineResolver.discover(provider);
-        stockingRoute |= routes.stockingRoute();
-        for (var route : routes.targets()) addMachine(route, provider, dispatched);
+        observeRoutes(provider, dispatched, MachineResolver.discover(provider, dispatched));
     }
 
-    void addMachine(MachineResolver.Target t, ICraftingProvider provider, boolean used) {
-        if (dev.ae2lattice.ProviderFilter.isProviderIcon(t.icon())) return;
+    void observeRoutes(ICraftingProvider provider, boolean dispatched, MachineResolver.Discovery routes) {
+        stockingRoute |= routes.stockingRoute();
+        for (var route : routes.targets()) {
+            var slot = addMachine(route, provider, dispatched);
+            // A known push confirms the destination for this job, independent of its current recipe.
+            if (slot != null && dispatched && routes.push() != null && routes.push().matches(route)) slot.used = true;
+        }
+    }
+
+    @Nullable
+    MachineSlot addMachine(MachineResolver.Target t, ICraftingProvider provider, boolean used) {
+        if (dev.ae2lattice.ProviderFilter.isProviderIcon(t.icon())) return null;
         String k = t.dim().location() + "@" + t.pos().asLong();
         var slot = machines.get(k);
         if (slot == null) {
@@ -94,5 +104,6 @@ public final class PatternTrack {
         }
         slot.directPreview |= t.directType() != null;
         slot.used |= used && !t.requiresRecipeMatch();
+        return slot;
     }
 }

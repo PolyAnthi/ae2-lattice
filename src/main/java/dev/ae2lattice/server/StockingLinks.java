@@ -21,9 +21,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 /** GT stocking inputs pull from their AE2 grid, so following only outward-facing storage
- * buses misses them. All observations here are local to one provider lookup. */
+ * buses misses them. Include recent pulls on the same route when a toggle has switched. */
 final class StockingLinks {
     private final Set<IGrid> inspected = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<IGridNode> inputs = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<MachineResolver.Target> targets = new ArrayList<>();
     private boolean maySwitch;
 
@@ -48,22 +49,31 @@ final class StockingLinks {
                     if (!level.isLoaded(adjacent) || !(level.getBlockEntity(adjacent) instanceof IPartHost cable)
                             || !(cable.getPart(face.getOpposite()) instanceof StorageBusPart bus)) continue;
                     if (!bus.getConfigManager().getSetting(Settings.ACCESS).isAllowExtraction()) continue;
-                    visitReader(subnet, providerGrid, bus.getGridNode());
+                    var reader = bus.getGridNode();
+                    if (!visitReader(subnet, providerGrid, reader)) continue;
+                    if (subnet.getStorageService().getInventory() instanceof StockingPulls.Source source) {
+                        // Read only this storage bus's previous pulls. An offline node has no usable grid.
+                        for (var input : source.ae2lattice$stockingPulls().watch(reader, ServerHooks.tick())) {
+                            inspectInput(input);
+                        }
+                    }
                 }
             }
         }
     }
 
-    void visitReader(IGrid subnet, IGrid providerGrid, @Nullable IGridNode node) {
+    /** Only watch the physical storage bus when it can lead to a separate consuming grid. */
+    boolean visitReader(IGrid subnet, IGrid providerGrid, @Nullable IGridNode node) {
         // A toggle bus can leave a storage bus unpowered between turns. A detached node has no grid.
         if (node == null || !node.isOnline()) {
             maySwitch = true;
-            return;
+            return node != null;
         }
         var consumer = node.getGrid();
-        if (consumer == providerGrid || consumer == subnet) return;
+        if (consumer == providerGrid || consumer == subnet) return false;
         maySwitch = true;
         inspectInputs(consumer);
+        return true;
     }
 
     private void inspectInputs(IGrid grid) {
@@ -74,10 +84,15 @@ final class StockingLinks {
             for (var node : grid.getMachineNodes(type)) {
                 // Storage buses and GTCEu both use isOnline. A switching grid may still be booting.
                 if (!node.isOnline()) continue;
-                var level = node.getLevel();
-                addControllers(node.getOwner(), level::isLoaded, pos -> MachineResolver.describe(level, pos));
+                inspectInput(node);
             }
         }
+    }
+
+    private void inspectInput(IGridNode node) {
+        if (!inputs.add(node)) return;
+        var level = node.getLevel();
+        if (level != null) addControllers(node.getOwner(), level::isLoaded, pos -> MachineResolver.describe(level, pos));
     }
 
     void addControllers(Object input, Predicate<BlockPos> loaded, Function<BlockPos, MachineResolver.Target> describe) {
@@ -85,7 +100,7 @@ final class StockingLinks {
         for (var controller : machines.targets()) targets.add(controller.ambiguous());
     }
 
-    private static boolean isStockingInput(Class<?> type) {
+    static boolean isStockingInput(Class<?> type) {
         // Optional integration. Ordinary ME inputs, outputs and pattern buffers are different devices.
         for (var current = type; current != null; current = current.getSuperclass()) {
             if (current.getName().equals("com.gregtechceu.gtceu.integration.ae2.machine.MEStockingBusPartMachine")
