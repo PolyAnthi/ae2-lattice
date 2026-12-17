@@ -11,6 +11,7 @@
     "TaskProgressAccessor",
     "CraftingCPUMenuAccessor",
     "PatternProviderLogicAccessor",
+    "PatternProviderLogicMixin",
     "AbstractFurnaceAccessor",
     "CraftingServiceAccessor",
     "MolecularAssemblerAccessor"

@@ -53,21 +53,36 @@ public final class MachineResolver {
     }
 
     public static List<Target> resolve(ICraftingProvider provider) {
-        return discover(provider).targets();
+        return discover(provider, false).targets();
     }
 
-    record Discovery(List<Target> targets, boolean stockingRoute) {}
+    /** Read once by the CPU's existing successful-push hook. Scans never consume dispatch evidence. */
+    public interface DispatchSource {
+        @Nullable Direction ae2lattice$takeDispatchSide();
+    }
 
-    static Discovery discover(ICraftingProvider provider) {
+    record DirectPush(ResourceKey<Level> dim, BlockPos pos) {
+        boolean matches(Target route) {
+            // The face identifies only the immediate neighbour, never a destination beyond a tunnel or hatch.
+            return route.directType() != null && dim.equals(route.dim()) && pos.equals(route.pos());
+        }
+    }
+
+    record Discovery(List<Target> targets, boolean stockingRoute, @Nullable DirectPush push) {}
+
+    static Discovery discover(ICraftingProvider provider, boolean dispatched) {
         var out = new ArrayList<Target>(2);
         var stocking = new StockingLinks();
+        DirectPush push = null;
         try {
             if (provider instanceof PatternProviderLogic ppl) {
+                var side = dispatched && provider instanceof DispatchSource source ? source.ae2lattice$takeDispatchSide() : null;
                 var host = ((PatternProviderLogicAccessor) (Object) ppl).ae2lattice$getHost();
                 BlockEntity be = host.getBlockEntity();
-                if (be == null || be.getLevel() == null) return new Discovery(out, false);
+                if (be == null || be.getLevel() == null) return new Discovery(out, false, null);
                 Level level = be.getLevel();
                 BlockPos pos = be.getBlockPos();
+                if (side != null) push = new DirectPush(level.dimension(), pos.relative(side));
                 var routes = new ArrayList<Route>();
                 for (Direction dir : host.getTargets()) {
                     routes.add(new Route(level, pos.relative(dir), dir.getOpposite(), null, false));
@@ -94,7 +109,7 @@ public final class MachineResolver {
         // Pulling from a grid never proves which controller took a dispatch, even if just one
         // is connected during this tick. Keep these candidates out of dedicated-route detection.
         out.addAll(stocking.targets());
-        return new Discovery(uniqueTargets(out), stocking.maySwitch());
+        return new Discovery(uniqueTargets(out), stocking.maySwitch(), push);
     }
 
     private record Route(Level level, BlockPos pos, Direction face, @Nullable Component name, boolean shared) {}
@@ -189,7 +204,7 @@ public final class MachineResolver {
     }
 
     /** A single resolved destination is dedicated. A bank of like processors on the provider's own
-     * faces can be previewed before dispatch, but sending a pattern doesn't tell us which one took it. */
+     * faces can be previewed before dispatch. Only a known push face or recipe match identifies a recipient. */
     static List<Target> resolvedTargets(List<Target> targets, boolean complete) {
         var unique = uniqueTargets(targets);
         if (complete && unique.size() == 1) {

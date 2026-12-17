@@ -212,6 +212,66 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void dispatchedAlloyWaitsBehindAnotherRecipeOnlyOnTheMixerThatReceivedIt() {
+        var glowstone = new TestKey();
+        var job = new JobTrack(null);
+        var recipe = pattern(alloy, 4, stack(input, 2), stack(otherInput, 1), stack(glowstone, 1));
+        var track = job.track(recipe);
+        RecipeType<?> mixer = new RecipeType<>() {};
+        var routes = MachineResolver.resolvedTargets(List.of(direct(1, mixer), direct(2, mixer), direct(3, mixer)), true);
+        var selected = routes.get(1);
+        var push = new MachineResolver.DirectPush(selected.dim(), selected.pos());
+        var discovery = new MachineResolver.Discovery(routes, false, push);
+        track.observeRoutes(null, false, discovery);
+        assertTrue(track.machines.values().stream().noneMatch(m -> m.used));
+        track.observeRoutes(null, true, discovery);
+        job.inflight.add(track.id, alloy, 256);
+        // Re-scanning the provider must neither forget the chosen face nor claim the other two.
+        track.observeRoutes(null, false, new MachineResolver.Discovery(routes, false, null));
+        var readings = new HashMap<String, MachineProbe.Reading>();
+        var busy = new MachineProbe.Reading(MachineState.WORKING, 15, 100, null, Set.of(), null,
+                List.of(), ResourceLocation.fromNamespaceAndPath("gtceu", "another_alloy"), identity(new TestKey(), 2, stack(input, 1)));
+        for (var key : track.machines.keySet()) readings.put(key, busy);
+        var queued = SnapshotBuilder.visibleMachines(track, 0, job.inMachines(track), false, readings, null);
+        assertEquals(1, queued.size());
+        assertEquals(selected.pos(), queued.get(0).slot().pos);
+        assertEquals(Target.OTHER, queued.get(0).target());
+        assertSame(busy, queued.get(0).reading());
+        assertFalse(queued.get(0).slot().confirmed);
+        assertTrue(queued.get(0).slot().used);
+        assertEquals(256, job.inMachines(track));
+
+        var active = new MachineProbe.Reading(MachineState.WORKING, 1, 140, null, Set.of(), null,
+                List.of(), null, RecipeIdentity.fromPattern(recipe));
+        assertEquals(Target.THIS_STEP, SnapshotBuilder.visibleTarget(track, queued.get(0).slot(), active, 0, 256, false));
+        assertTrue(queued.get(0).slot().confirmed);
+        job.onReturn(alloy, 4);
+        assertEquals(252, job.inMachines(track));
+    }
+
+    @Test
+    public void aDispatchFaceCannotConfirmASubnetAnotherDimensionOrAnotherCpusQueue() {
+        RecipeType<?> mixer = new RecipeType<>() {};
+        var routes = MachineResolver.resolvedTargets(List.of(direct(1, mixer), direct(2, mixer)), true);
+        var first = routes.get(0);
+        var push = new MachineResolver.DirectPush(first.dim(), first.pos());
+        assertFalse(push.matches(destination(1, true)));
+        assertFalse(new MachineResolver.DirectPush(dimension("the_nether"), first.pos()).matches(first));
+        assertFalse(push.matches(routes.get(1)));
+
+        var recipe = pattern(alloy, 1, stack(input, 1));
+        var job = new JobTrack(null);
+        var track = job.track(recipe);
+        track.observeRoutes(null, true, new MachineResolver.Discovery(routes, false, push));
+        var peer = new PatternTrack(1, recipe, 0);
+        peer.observeRoutes(null, true, new MachineResolver.Discovery(routes, false, null));
+        var index = new MachineAssociations();
+        index.add(job);
+        index.inherit(peer);
+        assertTrue(peer.machines.values().stream().noneMatch(m -> m.include(Target.OTHER, true)));
+    }
+
+    @Test
     public void directPreviewsRequireReadableMachinesAndPendingWorkWithNoOutstandingDispatch() {
         RecipeType<?> assembler = new RecipeType<>() {};
         var routes = MachineResolver.resolvedTargets(List.of(direct(1, assembler), direct(2, assembler),
