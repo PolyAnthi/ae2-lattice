@@ -1,3 +1,11 @@
+## 1.0.16
+
+- Fix missing machine labels for GregTech chance outputs when an AE2 pattern uses an estimated
+  yield, such as 100 Wither Roses for one Withering Powder.
+- Match the requested chance output and all consumed ingredients in proportion. Guaranteed outputs
+  still require the encoded output ratio. AE2 continues to determine outstanding and returned amounts.
+- Install this fix on the server. Older clients remain compatible through protocol 9.
+
 ## 1.0.15
 
 - Click **Web** in Crafting Status to keep watching the selected CPU after closing the Minecraft

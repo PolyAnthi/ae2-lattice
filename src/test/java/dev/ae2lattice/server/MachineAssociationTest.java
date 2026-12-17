@@ -485,6 +485,68 @@ public class MachineAssociationTest {
     }
 
     @Test
+    public void installedGregTechApiProvidesThePerOutputChanceFlag() throws Exception {
+        // Constructing GT content also initializes the game registries, which need a running game.
+        var type = Class.forName("com.gregtechceu.gtceu.api.recipe.content.Content", false, getClass().getClassLoader());
+        assertEquals(boolean.class, type.getMethod("isChanced").getReturnType());
+    }
+
+    @Test
+    public void estimatedRosePatternConfirmsOnlyTheMaceratorRunningTheChanceRecipe() {
+        var rose = new TestKey();
+        var powder = new TestKey();
+        var chaff = new TestKey();
+        var job = new JobTrack(null);
+        var track = job.track(pattern(powder, 1, stack(rose, 100)));
+        RecipeType<?> macerator = new RecipeType<>() {};
+        var targets = MachineResolver.resolvedTargets(List.of(direct(1, macerator), direct(2, macerator)), true);
+        for (var target : MachineResolver.uniqueTargets(targets)) track.addMachine(target, null, true);
+        var slots = List.copyOf(track.machines.values());
+        job.inflight.add(track.id, powder, 1);
+
+        // Monifactory rolls for chaff first and Withering Powder second (2% per rose).
+        var recipe = new RecipeIdentity(List.of(new RecipeIdentity.Content(List.of(stack(rose, 1)))),
+                List.of(new RecipeIdentity.Content(List.of(stack(chaff, 1)), true),
+                        new RecipeIdentity.Content(List.of(stack(powder, 1)), true)));
+        var running = new MachineProbe.Reading(MachineState.WORKING, 4, 40, null, Set.of(), null,
+                List.of(), null, recipe);
+        var witherBone = new MachineProbe.Reading(MachineState.WORKING, 2, 100, null, Set.of(), null,
+                List.of(), null, identity(powder, 2, stack(otherInput, 1)));
+        assertNull(SnapshotBuilder.visibleTarget(track, slots.get(0), witherBone, 997, 1, false));
+        assertEquals(Target.THIS_STEP, SnapshotBuilder.visibleTarget(track, slots.get(1), running, 997, 1, false));
+        assertTrue(slots.get(1).confirmed);
+        assertFalse(slots.get(0).confirmed);
+        assertEquals(Target.OTHER, SnapshotBuilder.visibleTarget(track, slots.get(1), running, 997, 1, true));
+        assertEquals(1, job.inMachines(track));
+        job.onReturn(powder, 1);
+        assertEquals(0, job.inMachines(track));
+    }
+
+    @Test
+    public void chanceMatchingRequiresTheRequestedOutputAndAllInputsInProportion() {
+        var recipe = new RecipeIdentity(List.of(new RecipeIdentity.Content(List.of(stack(input, 2))),
+                new RecipeIdentity.Content(List.of(stack(fluid, 1000)))),
+                List.of(new RecipeIdentity.Content(List.of(stack(alloy, 1)), true),
+                        new RecipeIdentity.Content(List.of(stack(otherInput, 1)))));
+        assertTrue(recipe.matches(pattern(alloy, 1, stack(input, 128), stack(input, 72), stack(fluid, 100000))));
+        assertFalse(recipe.matches(pattern(alloy, 1, stack(input, 200), stack(fluid, 50000))));
+        assertFalse(recipe.matches(pattern(alloy, 1, stack(input, 200))));
+        assertFalse(recipe.matches(pattern(alloy, 1, stack(otherInput, 200), stack(fluid, 100000))));
+        assertFalse(recipe.matches(pattern(new TestKey(), 1, stack(input, 200), stack(fluid, 100000))));
+        assertFalse(recipe.matches(pattern(otherInput, 1, stack(input, 200), stack(fluid, 100000))));
+        assertTrue(recipe.matches(pattern(otherInput, 1, stack(input, 2), stack(fluid, 1000))));
+    }
+
+    @Test
+    public void guaranteedAndBonusStacksOfTheSameProductKeepStrictRatios() {
+        var recipe = new RecipeIdentity(List.of(new RecipeIdentity.Content(List.of(stack(input, 1)))),
+                List.of(new RecipeIdentity.Content(List.of(stack(alloy, 1)), true),
+                        new RecipeIdentity.Content(List.of(stack(alloy, 1)))));
+        assertFalse(recipe.matches(pattern(alloy, 1, stack(input, 100))));
+        assertTrue(recipe.matches(pattern(alloy, 2, stack(input, 1))));
+    }
+
+    @Test
     public void sameOutputRequiresMatchingInputsFluidsAndRatios() {
         var recipe = identity(alloy, 2, stack(input, 3), stack(fluid, 1000));
         assertTrue(recipe.matches(pattern(alloy, 2, stack(input, 3), stack(fluid, 1000))));
