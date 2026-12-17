@@ -25,6 +25,24 @@ import static org.junit.Assert.assertTrue;
 
 public class TreeModelCountsTest {
     @Test
+    public void freezerTimerDoesNotAdvanceTheViewedCpusUndispatchedTitanium() {
+        var model = new TreeModel();
+        var key = new TestKey();
+        var data = snapshot(key, 54, 0, 0, 0);
+        data.structure = List.of(new PatternInfo(1, List.of(new GenericStack(key, 1)), List.of()));
+        var freezer = machine(1, MachineState.WORKING, Target.OTHER, 72);
+        data.states.set(0, new PatternState(1, 54, 0, 0, List.of(freezer), null));
+        model.apply(data, 0);
+        var step = model.byPattern.get(1);
+        assertEquals("busy 50%", TreeActions.otherWorkStatus(freezer, model.inMachines(step)));
+        assertEquals(TreeModel.Status.SCHEDULED, model.status(step));
+        assertEquals(54, model.pendingOutput(step));
+        assertNull(model.state(step).progressing());
+        assertEquals("busy", TreeActions.otherWorkStatus(machine(2, MachineState.WORKING, Target.OTHER, 0), 0));
+        assertEquals("queued", TreeActions.otherWorkStatus(freezer, 1));
+    }
+
+    @Test
     public void primaryFollowsTheRunningRecipeAcrossSnapshotsWithoutChangingTheReceivedOrder() {
         var model = new TreeModel();
         var key = new TestKey();

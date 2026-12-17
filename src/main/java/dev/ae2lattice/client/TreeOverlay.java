@@ -988,6 +988,7 @@ public final class TreeOverlay {
             statusColor = tip(WARNING);
         } else if (m.target() == SnapshotData.Target.OTHER && m.state() == MachineState.WORKING) {
             statusLine = "making " + (m.busyWith().isEmpty() ? "another recipe" : m.busyWith().getHoverName().getString());
+            if (m.hasProgress()) statusLine += " · " + chipStatus(m);
             statusColor = tip(WARNING);
         }
         boolean bar = req.forThisStep() && m.state() == MachineState.WORKING && m.hasProgress();
