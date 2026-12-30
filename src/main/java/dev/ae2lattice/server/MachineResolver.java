@@ -246,7 +246,7 @@ public final class MachineResolver {
 
     /** Custom name given in an anvil (blocks, AE2 parts, GregTech machines), if any. */
     @Nullable
-    private static Component customName(@Nullable Object o) {
+    static Component customName(@Nullable Object o) {
         if (o == null) return null;
         if (o instanceof net.minecraft.world.Nameable n && n.hasCustomName()) return n.getCustomName();
         // AE2 parts / GT machines expose it without implementing Nameable

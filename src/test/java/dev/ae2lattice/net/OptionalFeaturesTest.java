@@ -11,7 +11,7 @@ public class OptionalFeaturesTest {
     @Test
     public void oldClientNewServerAndNewClientOldServerAcceptAbsentExtensions() {
         for (var predicate : List.of(NetworkCompatibility.ACCEPT_RAW_RESOURCES, NetworkCompatibility.ACCEPT_CRAFTING_CONTROL,
-                NetworkCompatibility.ACCEPT_WEB_MONITOR)) {
+                NetworkCompatibility.ACCEPT_WEB_MONITOR, NetworkCompatibility.ACCEPT_PATTERN_PROVIDERS)) {
             assertTrue(predicate.test(NetworkRegistry.ABSENT.version()));
             assertTrue(predicate.test(NetworkRegistry.ACCEPTVANILLA));
             assertTrue(predicate.test("1"));

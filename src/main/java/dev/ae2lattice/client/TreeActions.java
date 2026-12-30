@@ -92,9 +92,11 @@ final class TreeActions {
         return best;
     }
     static String location(MachineInfo machine, ResourceLocation dimension, BlockPos player) {
-        String world = machine.dimension().toString();
-        if (player == null || !machine.dimension().equals(dimension)) return world + " · another dimension";
-        return Math.round(Math.sqrt(player.distSqr(machine.pos()))) + " blocks away · " + world;
+        return location(machine.pos(), machine.dimension(), dimension, player);
+    }
+    static String location(BlockPos pos, ResourceLocation world, ResourceLocation dimension, BlockPos player) {
+        if (player == null || !world.equals(dimension)) return world + " · another dimension";
+        return Math.round(Math.sqrt(player.distSqr(pos))) + " blocks away · " + world;
     }
     private TreeActions() {}
 }

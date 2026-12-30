@@ -48,6 +48,7 @@ public final class ServerHooks {
         long eventSeq;
         long lastEmptySentTick = Long.MIN_VALUE / 2;
         long lastRawRequest = Long.MIN_VALUE / 2;
+        long lastProviderRequest = Long.MIN_VALUE / 2;
         long controlJob;
         Boolean controlSuspended;
     }

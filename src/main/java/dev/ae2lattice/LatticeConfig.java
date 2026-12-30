@@ -52,9 +52,9 @@ public final class LatticeConfig {
                 .define("celebrateSound", true);
         c.pop();
         c.push("highlight");
-        HIGHLIGHT_SECONDS = c.comment("How long a machine stays highlighted in the world after clicking it.")
+        HIGHLIGHT_SECONDS = c.comment("How long machines and pattern providers stay highlighted in the world.")
                 .defineInRange("seconds", 15, 1, 300);
-        CLOSE_ON_HIGHLIGHT = c.comment("Close the screen when you click a machine so you can see the highlight.",
+        CLOSE_ON_HIGHLIGHT = c.comment("Close the screen when highlighting machines or pattern providers.",
                         "Shift-click always keeps the screen open.")
                 .define("closeScreen", true);
         c.pop();
