@@ -1,3 +1,10 @@
+## 1.0.19
+
+- Show a gold beacon for highlighted machines and a pink one for pattern providers more than
+  48 blocks away. A diamond marks the exact target through walls and beyond terrain render distance.
+- Set `highlight.beaconDistance` in the client config to adjust the threshold or use `0` to disable
+  beacons. The normal outlines and highlight timer still apply. Only the client needs this update.
+
 ## 1.0.18
 
 - Press P over a recipe to highlight every provider offering that exact pattern, even when the step

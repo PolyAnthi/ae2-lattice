@@ -85,6 +85,10 @@ connects, which machine is working on it, and what that machine is actually doin
   are supported; ordinary recipe browsing keeps its demonstration animations. Missing progress does not
   animate. This only needs a client update and works with existing Lattice servers.
 - **Click a machine** to highlight it in the world (through walls).
+- **Find distant highlights** with a gold beacon for machines or a pink one for pattern providers.
+  The beacon appears beyond 48 blocks, even past terrain render distance. Follow the beam to the
+  diamond marking the target. Move within 48 blocks and only the outline remains. Both expire
+  together. Beacons appear only in the target's dimension.
 - **Find pattern providers** in the crafting tree with Lattice 1.0.18 or later on both sides.
   Hover a recipe and press `P` to outline all providers for its exact pattern in pink, even before
   dispatch or when the machine is unknown. Hold Shift to keep the screen open.
@@ -213,7 +217,7 @@ Put the JAR in the `mods` folder on each side where you want Lattice. Installati
 - A client with Lattice can join a server without it and use the browser's AE2 item table.
   The tree view needs Lattice on the server to receive data.
 
-Version `1.0.18` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
+Version `1.0.19` and earlier builds from this fork (including client-fix, count-fix, themes and progress-sync)
 share the same base protocol (9). A newer server accepts older clients, and a newer client accepts older
 servers. Features are enabled only when supported by the other side. Older clients retain their own
 tooltip/status behaviour and receive the legacy combined item total when per-recipe history is unknown.
@@ -226,7 +230,9 @@ as usual.
 ## Config
 
 - `config/ae2lattice-client.toml`: theme (`view.theme`: `CLASSIC`, `DRACULA`, `NORD`), default view,
-  animations, celebration (+ sound), highlight duration, and `view.simplifyZoomedOut` (default `true`).
+  animations, celebration (+ sound), and `view.simplifyZoomedOut` (default `true`).
+  Under `[highlight]`, `seconds` sets the duration (default `15`) and `beaconDistance` sets the
+  threshold in blocks (default `48`). Set `beaconDistance = 0` to keep only the outlines.
   Also includes `updates.notifyOnJoin` (default `true`) for client update notices and `web.port`
   (default `8765`) for the optional browser monitor.
   These settings only require updating the client; existing configs default to Classic.
@@ -296,7 +302,7 @@ Modrinth token or CurseForge token is needed. The upstream publishing destinatio
    Commit and push these workflows and the accompanying code. Put them on the default branch (`main`)
    to make the manual **Run workflow** button available.
 2. Set a fresh patch `mod_version` in `gradle.properties` and add its `## VERSION` section at the top of
-   `CHANGELOG.md`. Commit and push. This build is `1.0.18`. The next delivered fix should be `1.0.19`.
+   `CHANGELOG.md`. Commit and push. This build is `1.0.19`. The next delivered fix should be `1.0.20`.
 3. Push or merge the release commit to **main**. **Release** automatically builds/tests it and publishes
    its version if it has not already been published. It creates the matching `vVERSION` tag at that commit.
    Later main pushes with the same version still build/test, then skip publication successfully.
@@ -306,8 +312,8 @@ You can also use **Actions → Release → Run workflow** and select a release b
 commit yourself and push that tag:
 
 ```sh
-git tag -a v1.0.18 -m "Lattice 1.0.18"
-git push origin v1.0.18
+git tag -a v1.0.19 -m "Lattice 1.0.19"
+git push origin v1.0.19
 ```
 
 All paths run the same Windows/Linux builds and tests, validate the packaged version and compatibility
