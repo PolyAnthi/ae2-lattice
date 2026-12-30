@@ -7,14 +7,33 @@ import java.util.List;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import appeng.me.service.CraftingService;
 import dev.ae2lattice.mixin.ExecutingCraftingJobAccessor;
 import dev.ae2lattice.net.CraftingControlNetwork;
+import dev.ae2lattice.net.ProviderNetwork;
 import dev.ae2lattice.net.RawResourceData;
 import dev.ae2lattice.net.RawResourceNetwork;
 import net.minecraft.server.level.ServerPlayer;
 
 /** On-demand features are bound to the CPU/job the player is currently permitted to view. */
 public final class ServerFeatures {
+    public static void providers(ServerPlayer player, ProviderNetwork.Request request) {
+        var view = ServerHooks.viewedJob(player, request.job());
+        if (view == null || view.cpu().getGrid() == null
+                || !(view.cpu().getGrid().getCraftingService() instanceof CraftingService service)) {
+            ProviderNetwork.send(player, ProviderNetwork.Result.error(request, "This job is no longer available."));
+            return;
+        }
+        var sub = view.subscription();
+        if (ServerHooks.tick() - sub.lastProviderRequest < 5) {
+            ProviderNetwork.send(player, ProviderNetwork.Result.error(request, "Please wait a moment and try again."));
+            return;
+        }
+        sub.lastProviderRequest = ServerHooks.tick();
+        ProviderNetwork.send(player, ProviderLookup.find(request, view.track().patterns.values(),
+                service::getProviders, ProviderLookup::locate));
+    }
+
     public static void rawResources(ServerPlayer player, RawResourceNetwork.Request request) {
         var view = ServerHooks.viewedJob(player, request.job());
         if (view == null || request.pattern() < -1) {

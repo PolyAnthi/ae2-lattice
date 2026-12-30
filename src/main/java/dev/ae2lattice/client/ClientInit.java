@@ -9,6 +9,7 @@ public final class ClientInit {
         MinecraftForge.EVENT_BUS.register(Highlighter.class);
         MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
             WebDashboard.stop();
+            Highlighter.clear();
             ClientState.reset();
         });
         MinecraftForge.EVENT_BUS.addListener(WebDashboard::tick);

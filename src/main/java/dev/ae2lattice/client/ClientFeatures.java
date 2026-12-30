@@ -1,6 +1,7 @@
 package dev.ae2lattice.client;
 
 import dev.ae2lattice.net.CraftingControlNetwork;
+import dev.ae2lattice.net.ProviderNetwork;
 import dev.ae2lattice.net.RawResourceData;
 import dev.ae2lattice.net.RawResourceNetwork;
 import net.minecraft.Util;
@@ -13,6 +14,9 @@ public final class ClientFeatures {
     private static long rawJob, rawStarted;
     private static int rawPattern;
     static RawResourceData raw;
+    private static ProviderNetwork.Request providerRequest;
+    private static long providerStarted;
+    static ProviderNetwork.Result providers;
     private static long controlJob;
     static Boolean suspended;
     static long controlRequestedAt;
@@ -23,6 +27,29 @@ public final class ClientFeatures {
     }
     static boolean hasRaw() { return present(RawResourceNetwork.CHANNEL); }
     static boolean hasControl() { return present(CraftingControlNetwork.CHANNEL); }
+    static boolean hasProviders() { return present(ProviderNetwork.CHANNEL); }
+
+    static void requestProviders(int pattern) {
+        providers = null;
+        providerStarted = Util.getMillis();
+        providerRequest = new ProviderNetwork.Request(++request, ClientState.MODEL.jobUid, pattern);
+        if (!hasProviders()) {
+            providers = ProviderNetwork.Result.error(providerRequest, "Update Lattice on the server to locate pattern providers.");
+            return;
+        }
+        ProviderNetwork.CHANNEL.sendToServer(providerRequest);
+    }
+
+    public static void acceptProviders(ProviderNetwork.Result data) {
+        if (providers != null || !currentProviderReply(ClientState.MODEL, providerRequest, data)) return;
+        providers = data;
+        TreeOverlay.onProviders(data);
+    }
+
+    static boolean currentProviderReply(TreeModel model, ProviderNetwork.Request pending, ProviderNetwork.Result data) {
+        return model.hasJob && data.request().equals(pending) && model.jobUid == data.request().job();
+    }
+
     static void requestRaw(int pattern) {
         request++;
         rawJob = ClientState.MODEL.jobUid;
@@ -36,6 +63,8 @@ public final class ClientFeatures {
         RawResourceNetwork.CHANNEL.sendToServer(new RawResourceNetwork.Request(request, rawJob, pattern));
     }
     static void checkTimeout() {
+        if (providers == null && providerRequest != null && Util.getMillis() - providerStarted > 10_000)
+            providers = ProviderNetwork.Result.error(providerRequest, "No response from the server. Refresh to retry.");
         if (raw == null && rawStarted != 0 && Util.getMillis() - rawStarted > 10_000)
             raw = RawResourceData.error(request, rawJob, rawPattern, "No response from the server. Reopen Raw resources to retry");
     }
@@ -60,6 +89,8 @@ public final class ClientFeatures {
         request++;
         raw = null;
         rawStarted = 0;
+        providerRequest = null;
+        providers = null;
         controlJob = 0;
         suspended = null;
         controlRequestedAt = 0;

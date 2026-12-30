@@ -14,6 +14,19 @@ import static org.junit.Assert.*;
 
 public class ProviderDispatchMixinTest {
     @Test
+    public void providerLocationsUseTheHostHoldingThePattern() throws Exception {
+        check("appeng.helpers.patternprovider.PatternProviderLogic", node -> {
+            assertTrue(node.interfaces.contains("dev/ae2lattice/mixin/PatternProviderLogicAccessor"));
+            var getter = node.methods.stream().filter(m -> m.name.equals("ae2lattice$getHost")).findFirst().orElseThrow();
+            for (var insn : getter.instructions) {
+                if (insn instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETFIELD
+                        && field.name.equals("host")) return;
+            }
+            fail("The provider accessor must read the host directly");
+        });
+    }
+
+    @Test
     public void capturesTheChosenFaceBeforeAe2ClearsItAndDoesNotInterceptRetries() throws Exception {
         check("appeng.helpers.patternprovider.PatternProviderLogic", ProviderDispatchMixinTest::verifyDispatch);
     }

@@ -25,6 +25,7 @@ import dev.ae2lattice.client.ThemePalette.Surface;
 import dev.ae2lattice.client.TreeModel.Edge;
 import dev.ae2lattice.client.TreeModel.Node;
 import dev.ae2lattice.client.TreeModel.Status;
+import dev.ae2lattice.net.ProviderNetwork;
 import dev.ae2lattice.net.SnapshotData;
 import dev.ae2lattice.net.SnapshotData.MachineInfo;
 import dev.ae2lattice.net.SnapshotData.MachineState;
@@ -91,8 +92,9 @@ public final class TreeOverlay {
     private record ChipHit(int pattern, MachineInfo machine, double x0, double y0, double x1, double y1, double moreX) {
         boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     }
-    private enum Popup { NONE, MACHINES, RECIPE, RAW }
+    private enum Popup { NONE, MACHINES, RECIPE, RAW, PROVIDERS }
     private static Popup popup = Popup.NONE;
+    private static boolean quickProviders, keepProvidersOpen;
     private static int popupPattern, popupX, popupY, popupScroll, popupMaxScroll;
     private static long popupJob;
     private static Node hoveredNode;
@@ -499,6 +501,12 @@ public final class TreeOverlay {
                             .withStyle(style -> style.withColor(tip(ERROR) & 0xFFFFFF))));
             bx = headerButton(g, font, bx, "Raw", mx, my, () -> openRaw(-1),
                     List.of(Component.literal("Raw resources for the full requested amount, ignoring stored intermediates")));
+            if (ClientFeatures.hasProviders()) {
+                bx = headerButton(g, font, bx, "Providers", mx, my,
+                        () -> openProviders(ProviderNetwork.WHOLE_JOB, false),
+                        List.of(Component.literal("Locate pattern providers for the entire job"),
+                                Component.literal("Press P over a recipe to highlight its providers")));
+            }
             if (ClientFeatures.hasControl()) {
                 String label = Boolean.TRUE.equals(ClientFeatures.suspended) ? "Resume" : "Suspend";
                 headerButton(g, font, bx, label, mx, my, ClientFeatures::toggleSuspended,
@@ -1189,6 +1197,8 @@ public final class TreeOverlay {
         var out = new ArrayList<Component>();
         out.add(cardLine("R: recipes · U: uses", MUTED, TOOLTIP));
         if (!node.isLeaf()) out.add(cardLine("Ctrl+C: copy · Right-click: actions", MUTED, TOOLTIP));
+        if (!node.isLeaf() && ClientFeatures.hasProviders())
+            out.add(cardLine("P: highlight pattern providers", MUTED, TOOLTIP));
         out.add(cardLine(node == model.focusedNode()
                 ? "Focused · Click background to clear" : "Click to focus this branch", ACCENT, TOOLTIP));
         return out;
@@ -1525,6 +1535,7 @@ public final class TreeOverlay {
 
     private static void openPopup(Popup type, int pattern, int x, int y) {
         popup = type;
+        popupHits.clear();
         popupPattern = pattern;
         popupJob = ClientState.MODEL.jobUid;
         popupScroll = popupMaxScroll = 0;
@@ -1537,6 +1548,23 @@ public final class TreeOverlay {
         if (!ClientState.MODEL.hasJob) return;
         openPopup(Popup.RAW, pattern, mouseX, mouseY);
         ClientFeatures.requestRaw(pattern);
+    }
+
+    private static void openProviders(int pattern, boolean quick) {
+        if (!ClientState.MODEL.hasJob) return;
+        openPopup(Popup.PROVIDERS, pattern, mouseX, mouseY);
+        quickProviders = quick;
+        keepProvidersOpen = Screen.hasShiftDown();
+        ClientFeatures.requestProviders(pattern);
+    }
+
+    static void onProviders(ProviderNetwork.Result result) {
+        if (popup != Popup.PROVIDERS || !active(Minecraft.getInstance().screen)
+                || result.request().job() != popupJob || result.request().pattern() != popupPattern) return;
+        if (quickProviders && !result.entries().isEmpty() && result.message().isEmpty()) {
+            popup = Popup.NONE;
+            highlightProviders(result.entries(), keepProvidersOpen);
+        }
     }
 
     private static void copyPattern(int pattern) {
@@ -1566,21 +1594,39 @@ public final class TreeOverlay {
         hoveredKey = null;
         var step = model.states.get(popupPattern);
         int width = Math.min(popup == Popup.RECIPE ? 220 : 440, sw - 20);
-        int height = popup == Popup.RECIPE ? 74 : popup == Popup.MACHINES
+        boolean providerAction = popup == Popup.RECIPE && ClientFeatures.hasProviders();
+        int height = popup == Popup.RECIPE ? (providerAction ? 95 : 74) : popup == Popup.MACHINES
                 ? Math.min(sh - 24, 46 + (step == null ? 1 : step.machines().size()) * 36) : Math.min(390, sh - 24);
-        int x = popup == Popup.RAW ? (sw - width) / 2 : Math.max(10, Math.min(sw - width - 10, popupX));
-        int y = popup == Popup.RAW ? (sh - height) / 2 : Math.max(10, Math.min(sh - height - 10, popupY));
+        if (popup == Popup.PROVIDERS) {
+            var result = ClientFeatures.providers;
+            int rows = result == null ? 1 : Math.max(1, result.entries().size());
+            int extra = result == null || result.message().isEmpty() ? 0
+                    : 5 + font.split(Component.literal(result.message()), width - 16).size() * 10;
+            height = Math.min(height, 54 + rows * 36 + extra);
+        }
+        boolean centered = popup == Popup.RAW || popup == Popup.PROVIDERS;
+        int x = centered ? (sw - width) / 2 : Math.max(10, Math.min(sw - width - 10, popupX));
+        int y = centered ? (sh - height) / 2 : Math.max(10, Math.min(sh - height - 10, popupY));
         popupLeft = x; popupTop = y; popupRight = x + width; popupBottom = y + height;
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 100);
         bevel(g, x, y, x + width, y + height, theme.fill(TOOLTIP), tip(ACCENT), theme.border());
-        String title = popup == Popup.MACHINES ? "Associated machines" : popup == Popup.RAW ? "Raw resources" : "Recipe actions";
+        String title = switch (popup) {
+            case MACHINES -> "Associated machines";
+            case RAW -> "Raw resources";
+            case PROVIDERS -> popupPattern == ProviderNetwork.WHOLE_JOB ? "Pattern providers · whole job" : "Pattern providers · this recipe";
+            default -> "Recipe actions";
+        };
         g.drawString(font, title, x + 7, y + 7, tip(TEXT), false);
         popupButton(g, font, x + width - 24, y + 3, 19, "x", mx, my, () -> popup = Popup.NONE);
         if (popup == Popup.RECIPE) {
             popupButton(g, font, x + 7, y + 27, width - 14, "Copy pattern", mx, my, () -> copyPattern(popupPattern));
             popupButton(g, font, x + 7, y + 48, width - 14, "Raw resources · per craft", mx, my, () -> openRaw(popupPattern));
+            if (providerAction) popupButton(g, font, x + 7, y + 69, width - 14, "Pattern providers (P)", mx, my,
+                    () -> openProviders(popupPattern, false));
+        } else if (popup == Popup.PROVIDERS) {
+            drawProviders(g, font, x, y, width, height, mx, my);
         } else if (popup == Popup.MACHINES) {
             int top = y + 25, bottom = y + height - 17;
             var machines = step == null ? List.<MachineInfo>of() : step.machines();
@@ -1640,6 +1686,69 @@ public final class TreeOverlay {
             if (popupMaxScroll > 0) g.drawString(font, "Scroll for more", x + width - 91, y + height - 17, tip(MUTED), false);
         }
         pose.popPose();
+    }
+
+    private static void drawProviders(GuiGraphics g, Font font, int x, int y, int width, int height, int mx, int my) {
+        ClientFeatures.checkTimeout();
+        var data = ClientFeatures.providers;
+        int top = y + 25, bottom = y + height - 29;
+        if (data == null) {
+            popupText(g, font, "Locating pattern providers…", x + 8, top, width - 16);
+            return;
+        }
+        if (!data.message().isEmpty()) top = popupText(g, font, data.message(), x + 8, top, width - 16);
+        var entries = data.entries();
+        var mc = Minecraft.getInstance();
+        var dim = mc.level == null ? null : mc.level.dimension().location();
+        var player = mc.player == null ? null : mc.player.blockPosition();
+        int rowHeight = 36;
+        popupMaxScroll = Math.max(0, entries.size() * rowHeight - (bottom - top));
+        popupScroll = Math.min(popupMaxScroll, popupScroll);
+        g.enableScissor(x + 2, top, x + width - 2, bottom);
+        for (int i = popupScroll / rowHeight; i < entries.size(); i++) {
+            int ry = top + i * rowHeight - popupScroll;
+            if (ry >= bottom) break;
+            var entry = entries.get(i);
+            var loc = entry.location();
+            var row = new Hit(x + 4, Math.max(top, ry), x + width - 4, Math.min(bottom, ry + rowHeight - 1),
+                    () -> highlightProviders(List.of(entry), Screen.hasShiftDown()), null);
+            popupHits.add(row);
+            Surface surface = row.contains(mx, my) ? CHIP_HOVER : CHIP;
+            g.fill(x + 4, ry, x + width - 4, ry + rowHeight - 1, theme.fill(surface));
+            var pattern = ClientState.MODEL.patterns.get(entry.firstPattern());
+            String recipe = "";
+            if (pattern != null && pattern.primaryOutput() != null) {
+                var key = pattern.primaryOutput().what();
+                drawGraphKey(g, x + 9, ry + 9, key);
+                recipe = key.getDisplayName().getString();
+                if (entry.patterns() > 1) recipe = entry.patterns() + " recipes · " + recipe + "…";
+            }
+            String side = loc.side() == null ? "" : " · " + loc.side().getName() + " face";
+            String where = TreeActions.location(loc.pos(), loc.dimension(), dim, player);
+            int available = width - 40;
+            g.drawString(font, font.plainSubstrByWidth(entry.name() + side, available), x + 30, ry + 3, ink(TEXT, surface), false);
+            g.drawString(font, font.plainSubstrByWidth(recipe, available), x + 30, ry + 13, ink(ACCENT, surface), false);
+            g.drawString(font, font.plainSubstrByWidth(loc.pos().toShortString() + " · " + where, available),
+                    x + 30, ry + 23, ink(MUTED, surface), false);
+        }
+        g.disableScissor();
+        if (popupMaxScroll > 0) {
+            int track = bottom - top;
+            int thumb = Math.max(8, track * track / (entries.size() * rowHeight));
+            int offset = popupScroll * (track - thumb) / popupMaxScroll;
+            g.fill(x + width - 4, top + offset, x + width - 2, top + offset + thumb, tip(ACCENT));
+        }
+        if (!entries.isEmpty()) {
+            String all = "Highlight all (" + entries.size() + ")";
+            int buttonWidth = font.width(all) + 12;
+            popupButton(g, font, x + 7, y + height - 22, buttonWidth, all, mx, my,
+                    () -> highlightProviders(entries, Screen.hasShiftDown()));
+            String hint = "Click one · Shift keeps open";
+            if (width > buttonWidth + font.width(hint) + 86)
+                g.drawString(font, hint, x + buttonWidth + 15, y + height - 17, tip(MUTED), false);
+        }
+        popupButton(g, font, x + width - 61, y + height - 22, 54, "Refresh", mx, my,
+                () -> openProviders(popupPattern, false));
     }
 
     private static int popupText(GuiGraphics g, Font font, String text, int x, int y, int width) {
@@ -1786,6 +1895,15 @@ public final class TreeOverlay {
             e.setCanceled(true);
             return;
         }
+        if (key == GLFW.GLFW_KEY_P && !Screen.hasControlDown() && !Screen.hasAltDown()) {
+            var node = hoverPanel != null ? ClientState.MODEL.byPattern.get(hoverPanel.step().id())
+                    : hoveredNode != null ? hoveredNode : ClientState.MODEL.focusedNode();
+            if (node != null && !node.isLeaf()) {
+                e.setCanceled(true);
+                openProviders(node.patternId, true);
+                return;
+            }
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE || mc.options.keyInventory.matches(key, e.getScanCode())) return; // let it close
         e.setCanceled(true);
         if (key == GLFW.GLFW_KEY_F) needFit = true;
@@ -1808,25 +1926,46 @@ public final class TreeOverlay {
 
     private static void highlightAt(net.minecraft.core.BlockPos pos, net.minecraft.resources.ResourceLocation dim,
             Component name, boolean keepOpen) {
-        highlightImpl(new MachineInfo(pos, dim, ItemStack.EMPTY, name, MachineState.UNKNOWN, 0, 0, null,
-                SnapshotData.Target.UNKNOWN, ItemStack.EMPTY, List.of(), List.of(), null), keepOpen);
+        playClick();
+        Highlighter.highlight(pos, dim, LatticeConfig.HIGHLIGHT_SECONDS.get());
+        announceHighlight(pos, dim, name, keepOpen);
     }
 
-    private static void highlightImpl(MachineInfo m, boolean keepOpen) {
+    private static void highlightProviders(List<ProviderNetwork.Entry> providers, boolean keepOpen) {
         var mc = Minecraft.getInstance();
-        playClick();
-        Highlighter.highlight(m.pos(), m.dimension(), LatticeConfig.HIGHLIGHT_SECONDS.get());
+        if (mc.player == null || mc.level == null || providers.isEmpty()) return;
+        int here = 0;
+        for (var provider : providers) {
+            Highlighter.highlightProvider(provider.location(), LatticeConfig.HIGHLIGHT_SECONDS.get());
+            if (provider.location().dimension().equals(mc.level.dimension().location())) here++;
+        }
+        if (providers.size() == 1) {
+            var provider = providers.get(0);
+            var loc = provider.location();
+            String side = loc.side() == null ? "" : " (" + loc.side().getName() + " face)";
+            announceHighlight(loc.pos(), loc.dimension(), Component.literal(provider.name() + side), keepOpen);
+        } else {
+            String message = "Highlighted " + providers.size() + " pattern providers";
+            if (here != providers.size()) message += " (" + here + " in this dimension)";
+            mc.player.displayClientMessage(Component.literal("[Lattice] " + message).withStyle(ChatFormatting.AQUA), false);
+            if (!keepOpen && LatticeConfig.CLOSE_ON_HIGHLIGHT.get()) mc.player.closeContainer();
+        }
+    }
+
+    private static void announceHighlight(net.minecraft.core.BlockPos pos, net.minecraft.resources.ResourceLocation dim,
+            Component name, boolean keepOpen) {
+        var mc = Minecraft.getInstance();
         if (mc.player != null) {
-            var here = mc.level != null && mc.level.dimension().location().equals(m.dimension());
+            var here = mc.level != null && mc.level.dimension().location().equals(dim);
             var msg = Component.literal("[Lattice] ").withStyle(ChatFormatting.AQUA)
-                    .append(m.name().copy().withStyle(ChatFormatting.WHITE))
-                    .append(Component.literal(" at " + m.pos().getX() + ", " + m.pos().getY() + ", " + m.pos().getZ())
+                    .append(name.copy().withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(" at " + pos.toShortString())
                             .withStyle(ChatFormatting.GRAY));
             if (here) {
-                double dist = Math.sqrt(mc.player.blockPosition().distSqr(m.pos()));
+                double dist = Math.sqrt(mc.player.blockPosition().distSqr(pos));
                 msg.append(Component.literal(" (" + (int) dist + " blocks)").withStyle(ChatFormatting.DARK_GRAY));
             } else {
-                msg.append(Component.literal(" in " + m.dimension()).withStyle(ChatFormatting.YELLOW));
+                msg.append(Component.literal(" in " + dim).withStyle(ChatFormatting.YELLOW));
             }
             mc.player.displayClientMessage(msg, false);
             if (!keepOpen && LatticeConfig.CLOSE_ON_HIGHLIGHT.get()) mc.player.closeContainer();

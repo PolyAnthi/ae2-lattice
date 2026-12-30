@@ -14,6 +14,7 @@ final class NetworkCompatibility {
     static final Predicate<String> ACCEPT_RAW_RESOURCES = NetworkRegistry.acceptMissingOr("1");
     static final Predicate<String> ACCEPT_CRAFTING_CONTROL = NetworkRegistry.acceptMissingOr("1");
     static final Predicate<String> ACCEPT_WEB_MONITOR = NetworkRegistry.acceptMissingOr("1");
+    static final Predicate<String> ACCEPT_PATTERN_PROVIDERS = NetworkRegistry.acceptMissingOr("1");
 
     private NetworkCompatibility() {}
 }
