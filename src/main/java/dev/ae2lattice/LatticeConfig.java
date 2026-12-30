@@ -23,6 +23,7 @@ public final class LatticeConfig {
     public static final ForgeConfigSpec.BooleanValue CELEBRATE;
     public static final ForgeConfigSpec.BooleanValue CELEBRATE_SOUND;
     public static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
+    public static final ForgeConfigSpec.IntValue BEACON_DISTANCE;
     public static final ForgeConfigSpec.BooleanValue CLOSE_ON_HIGHLIGHT;
     public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
     public static final ForgeConfigSpec.IntValue WEB_PORT;
@@ -54,6 +55,9 @@ public final class LatticeConfig {
         c.push("highlight");
         HIGHLIGHT_SECONDS = c.comment("How long machines and pattern providers stay highlighted in the world.")
                 .defineInRange("seconds", 15, 1, 300);
+        BEACON_DISTANCE = c.comment("Show a beacon beyond this many blocks from a highlighted machine or pattern provider.",
+                        "Set to 0 to keep only the normal outlines.")
+                .defineInRange("beaconDistance", 48, 0, Integer.MAX_VALUE);
         CLOSE_ON_HIGHLIGHT = c.comment("Close the screen when highlighting machines or pattern providers.",
                         "Shift-click always keeps the screen open.")
                 .define("closeScreen", true);
