@@ -1,3 +1,12 @@
+## 1.0.18
+
+- Press P over a recipe to highlight every provider offering that exact pattern, even when the step
+  is waiting, finished, or has no machine label. Shift keeps the crafting screen open.
+- Right-click a recipe and choose **Pattern providers** to pick one location, or open **Providers**
+  in the header to inspect and highlight providers for the whole job. Cable parts show their face.
+- Provider locations use an optional, on-demand lookup. Update both sides for this feature.
+  Older clients and servers remain compatible on protocol 9.
+
 ## 1.0.17
 
 - Keep the selected mixer visible as queued when a pattern provider sends inputs to one of several
